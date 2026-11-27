@@ -1,0 +1,169 @@
+#include <stdint.h>
+#include <stdio.h>
+#include "pico/stdlib.h"
+#include "hardware/adc.h"
+#include "hardware/structs/powman.h"
+#include "hardware/watchdog.h"
+#include "hardware/adc.h"
+#include "hardware/structs/xip_ctrl.h"
+#include <malloc.h>
+#include "hardware/clocks.h"
+#include "pico/unique_id.h"
+#include "hardware/structs/sysinfo.h"
+#include "sysmon.h"
+
+
+
+
+// Symbols the Pico SDK linker script defines
+extern char __end__;                    // end of static data (.data + .bss), start of heap
+extern char __HeapLimit;                // end of main RAM, where the heap stops
+extern char __flash_binary_end;         // end of your program in flash
+
+static uint32_t reset_bits;
+static bool reset_by_watchdog;
+static bool reset_by_command;
+
+void sysinfo_init(void) {
+    adc_init();
+    adc_set_temp_sensor_enabled(true);
+    adc_gpio_init(29);          // VSYS sense
+    gpio_init(VBUS_SENSE_PIN);
+    gpio_set_dir(VBUS_SENSE_PIN, GPIO_IN);
+}
+
+void capture_reset_reason(void) {
+    reset_bits        = powman_hw->chip_reset;
+    reset_by_watchdog = watchdog_caused_reboot();
+    reset_by_command  = reset_by_watchdog && watchdog_hw->scratch[1] == REBOOT_CMD_MAGIC;
+    watchdog_hw->scratch[1] = 0;
+}
+
+static float adc_volts(uint input) {
+    adc_select_input(input);
+    return adc_read() * 3.3f / 4096.0f;
+}
+
+static const char *manuf_name(uint32_t manuf) {
+    switch (manuf) {
+        case 0x927: return "Raspberry Pi";
+        default:    return "Unknown";
+    }
+}
+
+static const char *part_name(uint32_t part) {
+    switch (part) {
+        case 0x0002: return "RP2040";
+        case 0x0004: return "RP2350/RP2354";
+        default:     return "Unknown";
+    }
+}
+
+float sysinfo_read_temp_c(void) {
+    return 27.0f - (adc_volts(ADC_TEMPERATURE_CHANNEL_NUM) - 0.706f) / 0.001721f;
+}
+
+float sysinfo_read_vsys(void) {
+    return adc_volts(VSYS_ADC_INPUT) * 3.0f;
+}
+
+void print_status(void) {
+    float temp_c = 27.0f - (adc_volts(ADC_TEMPERATURE_CHANNEL_NUM) - 0.706f) / 0.001721f;
+    float vsys   = adc_volts(VSYS_ADC_INPUT) * 3.0f;
+
+    char id[2 * PICO_UNIQUE_BOARD_ID_SIZE_BYTES + 1];
+    pico_get_unique_board_id_string(id, sizeof(id));
+
+    printf("\n================= System Status =====================================\n");
+    printf("Temperature : %.1f C (%.1f F)\n", temp_c, temp_c * 9.0f / 5.0f + 32.0f);
+    printf("VSYS        : %.2f V\n", vsys);
+    printf("USB power   : %s\n", gpio_get(VBUS_SENSE_PIN) ? "yes" : "no");
+    printf("clk_sys     : %.1f MHz\n", clock_get_hz(clk_sys) / 1e6f);
+    uint64_t up = time_us_64() / 1000000ULL;
+    printf("Uptime      : %llud %02lluh %02llum %02llus\n",
+           up / 86400, (up / 3600) % 24, (up / 60) % 60, up % 60);
+    printf("Chip ID     : %s\n", id);
+    printf("Firmware    : built %s %s, SDK %s\n", __DATE__, __TIME__, PICO_SDK_VERSION_STRING);
+
+
+    uint32_t chip_id = sysinfo_hw->chip_id;
+    uint32_t manuf   = chip_id & 0xFFF;            // bits 11:0  JEDEC manufacturer code
+    uint32_t part    = (chip_id >> 12) & 0xFFFF;   // bits 27:12 part number
+    uint32_t rev     = chip_id >> 28;              // bits 31:28 silicon revision
+    bool     qfn60   = sysinfo_hw->package_sel & 1;
+
+    printf("Chip        : %s %s, rev %lu (ID 0x%08lX)\n",
+           manuf_name(manuf), part_name(part),
+           (unsigned long)rev, (unsigned long)chip_id);
+    printf("Package     : %s\n", qfn60 ? "QFN-60 (RP2350A/RP2354A)" : "QFN-80 (RP2350B/RP2354B)");
+    printf("Cores       : 2x Arm Cortex-M33\n");
+    printf("Running on  : core %u\n", get_core_num());
+
+    struct mallinfo mi = mallinfo();
+
+    uint32_t ram_total  = (uint32_t)&__HeapLimit - SRAM_BASE;
+    uint32_t static_ram = (uint32_t)&__end__ - SRAM_BASE;
+    uint32_t heap_total = (uint32_t)&__HeapLimit - (uint32_t)&__end__;
+    uint32_t heap_used  = mi.uordblks;
+    uint32_t flash_used = (uint32_t)&__flash_binary_end - XIP_BASE;
+
+    printf("RAM static  : %lu KB of %lu KB (%.1f%%)\n",
+           (unsigned long)(static_ram / 1024), (unsigned long)(ram_total / 1024),
+           100.0f * static_ram / ram_total);
+    printf("Heap        : %lu bytes of %lu KB (%.2f%%)\n",
+           (unsigned long)heap_used, (unsigned long)(heap_total / 1024),
+           100.0f * heap_used / heap_total);
+    printf("Flash       : %lu KB of %lu KB (%.1f%%)\n",
+           (unsigned long)(flash_used / 1024), (unsigned long)(PICO_FLASH_SIZE_BYTES / 1024),
+           100.0f * flash_used / PICO_FLASH_SIZE_BYTES);
+
+    uint32_t acc = xip_ctrl_hw->ctr_acc;
+    uint32_t hit = xip_ctrl_hw->ctr_hit;
+
+    // Writing clears them, so each report covers the time since the last one
+    xip_ctrl_hw->ctr_acc = 0;
+    xip_ctrl_hw->ctr_hit = 0;
+
+    uint32_t miss = acc - hit;
+    bool saturated = (acc == 0xFFFFFFFFu);
+
+    printf("XIP cache   : %.2f%% hit rate (%lu hits, %lu misses)%s\n",
+           acc ? 100.0f * hit / acc : 0.0f,
+           (unsigned long)hit, (unsigned long)miss,
+           saturated ? " [counter saturated]" : "");
+
+    static const struct { uint32_t mask; const char *name; } causes[] = {
+        { POWMAN_CHIP_RESET_HAD_POR_BITS,           "power-on" },
+        { POWMAN_CHIP_RESET_HAD_BOR_BITS,           "brownout" },
+        { POWMAN_CHIP_RESET_HAD_RUN_LOW_BITS,       "RUN pin" },
+        { POWMAN_CHIP_RESET_HAD_DP_RESET_REQ_BITS,  "debugger" },
+        { POWMAN_CHIP_RESET_HAD_RESCUE_BITS,        "debug rescue" },
+        { POWMAN_CHIP_RESET_HAD_GLITCH_DETECT_BITS, "glitch detector" },
+        { POWMAN_CHIP_RESET_HAD_WATCHDOG_RESET_PSM_BITS |
+          POWMAN_CHIP_RESET_HAD_WATCHDOG_RESET_SWCORE_BITS |
+          POWMAN_CHIP_RESET_HAD_WATCHDOG_RESET_POWMAN_BITS |
+          POWMAN_CHIP_RESET_HAD_WATCHDOG_RESET_POWMAN_ASYNC_BITS, "watchdog" },
+        { POWMAN_CHIP_RESET_HAD_HZD_SYS_RESET_REQ_BITS, "RISC-V reset request" },
+        { POWMAN_CHIP_RESET_HAD_SWCORE_PD_BITS,     "core power-down" },
+    };
+
+    //printf("Last reset  : %s\n", watchdog_caused_reboot() ? "watchdog" : "power-on/pin");
+    printf("Last reset  : ");
+    if (reset_by_watchdog) {
+        printf("watchdog%s", reset_by_command ? " (reboot command)" : "");
+    } else {
+        bool any = false;
+        for (size_t i = 0; i < count_of(causes); i++) {
+            if (reset_bits & causes[i].mask) {
+                printf("%s%s", any ? ", " : "", causes[i].name);
+                any = true;
+            }
+        }
+        if (!any) printf("unknown");
+    }
+    //printf("  [0x%08lX]\n", (unsigned long)reset_bits);
+
+    printf("\n=====================================================================\n");
+
+    printf("\n\n");
+}
