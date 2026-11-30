@@ -1,0 +1,400 @@
+
+/*  Changes in v0.03 (29 Nov 2026)
+    - Added I2C support for OLED, RTC, and EEPROM
+    - Added 'i2cscan' command to list devices on the I2C bus
+    - Added OLED splash screen at startup (if OLED is present)
+    - Added RTC support (DS3231) and 'date' command to show/set the time
+    - Added EEPROM support and 'eeread', 'eewrite' and 'eeprom' commands
+    - Added 'temp' command to show MCU and ambient (RTC) temperatures
+    - Added voltage rail reading via ADC GPIO (VBUS, VSYS, 3V3, and 1V1)
+        -displayed in status command and on the LCD status screen
+    - GPIO23 driven high (SMPS PWM mode) for lower ADC noise
+
+*/
+
+// ===========================================================================
+//  shred OS (version: CURRENT_BUILD_VERSION in console.h) by rehsd
+//  A small monitor/console OS for the Raspberry Pi RP235x (RP2350/RP2354)
+// ===========================================================================
+//
+//  Target   : Raspberry Pi Pico 2 (RP2350A) today; custom RP2350B/RP2354B SBC next
+//  SDK      : Pico SDK 2.3.1, Arm Cortex-M33 cores, default 150 MHz clk_sys
+//  Console  : USB CDC serial (stdio_usb), using Tera Term (local echo off;
+//             the firmware echoes). Up/down arrows recall the last 8 commands.
+//
+// ---------------------------------------------------------------------------
+//  Core usage
+// ---------------------------------------------------------------------------
+//  Core 0 : Startup, console command handling, LED counter / heartbeat,
+//           LCD (live status refresh once a second, also during 'stress'),
+//           I2C devices (OLED, RTC, EEPROM), and core 0's share of the
+//           stress test. Only core 0 touches the LCD, the ADC and the I2C bus.
+//  Core 1 : Plays the music loop on the buzzer. Gives itself to the stress
+//           test when one is requested, then returns to the music.
+//
+//  Cross-core signaling uses volatile flags only (no locks needed):
+//    song_muted (main.c)       core 0 writes, core 1 reads
+//    stress_* (performance.c)  request/stop/active handshake between cores
+//
+//  LCD ownership: lcd_status_live (main.c) is true while the main loop owns
+//  the screen. Commands that draw on the LCD clear it, then call
+//  lcd_status_resume() when done.
+//
+// ---------------------------------------------------------------------------
+//  Modules
+// ---------------------------------------------------------------------------
+//  main.c         Startup sequence, core 1 loop, console command dispatch,
+//                 LED counter, LCD live-status ownership, 'temp' (MCU + RTC).
+//                 Ties the modules together (policy lives here).
+//  console.c/.h   Line-based command console over USB serial. The USB RX
+//                 callback (interrupt context) queues characters; console_poll()
+//                 assembles lines with echo, backspace and command history
+//                 (up/down arrows). Also: banner, help, ANSI color macros,
+//                 CURRENT_BUILD_VERSION, console_key_pressed().
+//  sysmon.c/.h    System status and hardware info: temperature, VSYS, USB
+//                 power, uptime, chip ID/revision/package, RAM/heap/flash
+//                 usage, XIP cache hit rate, last reset reason (POWMAN
+//                 CHIP_RESET + watchdog, incl. "reboot command"), and the
+//                 clock report (configured vs. measured, PLL settings).
+//                 ADC readings are averaged over 16 samples.
+//  audio.c/.h     PWM buzzer driver and song player. Plays one pass of the
+//                 song, checking a caller-supplied should_stop() before each
+//                 note; knows nothing about mute, cores, or stress tests.
+//  performance.c/.h  Dual-core stress test: deterministic integer/float/RAM
+//                 workload with result verification, live progress bar,
+//                 temperature/VSYS tracking, PASS/FAIL summary, and a
+//                 once-per-second tick callback (used to refresh the LCD).
+//  lcd.c/.h       ILI9341 2.8" 240x320 SPI TFT driver (SPI1 at 37.5 MHz,
+//                 write-only, portrait rotated 180): rectangles, pixels, 5x7
+//                 text, test pattern, starfield and matrix demos, and the
+//                 graphical status screen.
+//  i2cbus.c/.h    Shared I2C bus (I2C1, 400 kHz): write, read, write-then-read
+//                 (repeated start), probe, and 'i2cscan'. All transfers have
+//                 timeouts, so a stuck bus can't hang the system.
+//  oled.c/.h      SSD1306/SSD1315 128x64 I2C OLED driver: 1 KB frame buffer,
+//                 pixels, rectangles, 5x7 text, bitmaps, contrast/invert/flip,
+//                 and the startup splash (logo + name/version). Does nothing
+//                 if no display is found.
+//  gfx_assets.c/.h  1-bit bitmaps for the displays (rehsd logo, 64x64, in
+//                 disc and ring styles). New images get their own section.
+//  rtc.c/.h       DS3231 real-time clock: get/set date and time (24-hour,
+//                 weekday computed), power-lost flag, built-in temperature
+//                 sensor. Commands: 'date', 'date set'.
+//  eeprom.c/.h    AT24C32 4 KB EEPROM: read/write any range (split at 32-byte
+//                 pages, acknowledge polling). Commands: 'eeread', 'eewrite'
+//                 (verified), 'eeprom'.
+//  gpioctl.c/.h   Interactive GPIO control ('gpio' command) and the board pin
+//                 map. Reserved system pins can be read but never changed;
+//                 pins in use by a peripheral are refused.
+//  memctl.c/.h    Memory/register tools: peek, poke, dump, setbits, clrbits,
+//                 memtest, mem. Only listed regions are accessible, 32-bit
+//                 aligned; critical blocks are read-only; OTP, USB and
+//                 CoreSight are not accessible. memtest uses a heap buffer
+//                 for SRAM; PSRAM is tested directly once it has been set up.
+//
+// ---------------------------------------------------------------------------
+//  Console commands
+// ---------------------------------------------------------------------------
+//  See print_help() in console.c ('help' on the console)
+//
+// ---------------------------------------------------------------------------
+//  Pin usage (Pico 2). Reserved pins are listed in gpioctl.c.
+// ---------------------------------------------------------------------------
+//  GPIO2 / GPIO3  I2C1 SDA / SCL (OLED, RTC, EEPROM)
+//  GPIO5          LCD backlight
+//  GPIO6 / GPIO7  LCD DC / RESET
+//  GPIO9          LCD CS
+//  GPIO10 / 11    LCD SCK / MOSI (SPI1)
+//  GPIO15         Buzzer (PWM, drives transistor to speaker)
+//  GPIO18-21      4-bit LED binary counter
+//  GPIO23         Board-internal: SMPS mode (reserved, not used by shred OS)
+//  GPIO24         Board-internal: VBUS sense (high when USB powered)
+//  GPIO25         Onboard LED (PICO_DEFAULT_LED_PIN), blink / stress heartbeat
+//  GPIO29 / ADC3  Board-internal: VSYS / 3 via divider
+//  ADC input 4    Internal temperature sensor (input 8 on QFN-80 parts;
+//                 code uses ADC_TEMPERATURE_CHANNEL_NUM)
+//
+//  Notes: GPIO12-19 are the only HSTX-capable pins (e.g. DVI); the buzzer (15)
+//  and LEDs on 18/19 would need to move to use HSTX.
+//  SBC plan: PSRAM (APS6404L, 8 MB) chip-select on GPIO47 (QSPI CS1).
+//
+// ---------------------------------------------------------------------------
+//  I2C devices (I2C1, 7-bit addresses)
+// ---------------------------------------------------------------------------
+//  0x3C           SSD1306/SSD1315 OLED, 128x64 (printed as 0x78 on the module)
+//  0x57           AT24C32 EEPROM, 4 KB (on the DS3231 module; A0-A2 select 0x50-0x57)
+//  0x68           DS3231 RTC (module's temperature reads high; see RTC_TEMP_OFFSET_C)
+//
+// ---------------------------------------------------------------------------
+//  Other hardware resources used
+// ---------------------------------------------------------------------------
+//  Watchdog scratch[1]  Marker set by 'reboot' so the next boot can report it
+//                       (scratch[4]-[7] are reserved by the SDK)
+//  XIP cache counters   Cleared on each 'status' read (per-report hit rate)
+//  Heap                 memtest borrows up to 400 KB temporarily, then frees it
+//  PSRAM window         0x11000000 (cached) / 0x15000000 (uncached), QSPI CS1
+//
+// ===========================================================================
+
+
+// Standard C
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+// Pico SDK
+#include "pico/stdlib.h"
+#include "pico/multicore.h"
+#include "hardware/watchdog.h"
+
+// shred OS modules
+#include "console.h"
+#include "sysmon.h"
+#include "audio.h"
+#include "performance.h"
+#include "lcd.h"
+#include "gpioctl.h"
+#include "memctl.h"
+#include "i2cbus.h"
+#include "oled.h"
+#include "rtc.h"
+#include "eeprom.h"
+
+#define LED_DELAY_MS 100
+#define LED_PINS_MASK (0xFu << 18)      // GPIOs 18, 19, 20, 21
+
+// Shared between cores: written by core 0 (console), read by core 1 (song)
+static volatile bool song_muted = true;
+
+// True while the LCD shows the live status screen (refreshed by the main loop).
+// Commands that draw on the LCD set this false; lcd_status_resume() turns it back on.
+static bool lcd_status_live = true;
+
+void pico_led_init(void) {
+    //onboard LED
+    gpio_init(PICO_DEFAULT_LED_PIN);
+    gpio_set_dir(PICO_DEFAULT_LED_PIN, GPIO_OUT);
+
+    //Add'l four GPIOs for a 4-bit binary counter (18, 19, 20, 21)
+    gpio_init_mask(LED_PINS_MASK);
+    gpio_set_dir_out_masked(LED_PINS_MASK);
+}
+
+
+// The song stops early if muted or if a stress test wants core 1
+static bool core1_should_stop(void) {
+    return song_muted || stress_requested();
+}
+
+static void core1_entry(void) {
+    while (true) {
+        stress_core1_service();         // runs core 1's share of a stress test, if requested
+
+        if (!core1_should_stop()) {
+            printf("Playing Mario song on pin %u\n", BUZZER_PIN);
+            play_mario_song(BUZZER_PIN, core1_should_stop);
+        }
+
+        // 5 s pause between loops, in steps so a stress request isn't delayed
+        for (int i = 0; i < 50 && !stress_requested(); i++) {
+            sleep_ms(100);
+        }
+    }
+}
+
+// Read current system values and draw them on the LCD status screen.
+// full = true redraws the whole screen; false updates only the values.
+static void display_status_on_lcd(bool full) {
+    sysinfo_rails_t rails;
+    sysinfo_read_rails(&rails);
+
+    lcd_status_t s;
+    s.temp_c     = sysinfo_read_temp_c();
+    s.vbus       = rails.vbus;
+    s.vsys       = rails.vsys;
+    s.v3v3       = rails.v3v3;
+    s.v1v1       = rails.v1v1;
+    s.uptime_s   = (uint32_t)(time_us_64() / 1000000ULL);
+    s.build_date = __DATE__;
+    s.build_time = __TIME__;
+    lcd_draw_status(&s, full);
+}
+
+// Switch the LCD back to the live status screen
+static void lcd_status_resume(void) {
+    lcd_status_live = true;
+    display_status_on_lcd(true);                    // full redraw
+}
+
+// Called once a second during a stress test
+static void stress_tick(void) {
+    if (lcd_status_live) {
+        display_status_on_lcd(false);
+    }
+}
+
+static void handle_console_line(const char *line) {
+
+    // ***** help ******************
+        if (strcmp(line, "help") == 0 || strcmp(line, "?") == 0) {
+            print_help();
+
+    // ***** ver **************
+        } else if (strcmp(line, "ver") == 0 || strcmp(line, "version") == 0) {
+            printf("shred OS " CURRENT_BUILD_VERSION "\n");
+            printf("  Built  : %s %s\n", __DATE__, __TIME__);
+            printf("  SDK    : %s\n", PICO_SDK_VERSION_STRING);
+            printf("  Board  : %s\n", PICO_BOARD);  // PICO_BOARD is defined in CMakeLists.txt
+
+    // ***** mute/unmute *************
+        } else if (strcmp(line, "mute") == 0) {
+            song_muted = true;  printf("Music muted\n");
+        } else if (strcmp(line, "unmute") == 0) {
+            song_muted = false; printf("Music unmuted\n");
+
+    // ***** status **************
+        } else if (strncmp(line, "status", 6) == 0 && (line[6] == '\0' || line[6] == ' ')) {
+            int target = (line[6] == ' ') ? atoi(line + 7) : 0;
+            if (target == 1) {
+                lcd_status_resume();                    // main loop keeps it updated
+                printf("Live status on LCD\n");
+            } else {
+                print_status();                         // 0 or anything else: terminal
+            }
+
+    // ***** clocks **************
+        } else if (strcmp(line, "clocks") == 0) {
+            print_clocks();            
+
+    // ***** lcdtest **************
+        } else if (strncmp(line, "lcdtest", 7) == 0 && (line[7] == '\0' || line[7] == ' ')) {
+            int test = (line[7] == ' ') ? atoi(line + 8) : 1;
+            lcd_status_live = false;                    // this command owns the LCD now
+            switch (test) {
+                case 1:
+                    lcd_test_pattern();
+                    printf("LCD test pattern drawn, press any key to return\n");
+                    while (!console_key_pressed()) {
+                        sleep_ms(50);
+                    }
+                    lcd_status_resume();
+                    break;                             // pattern stays on screen
+                case 2:
+                    printf("Starfield running, press any key to stop\n");
+                    lcd_demo_starfield(console_key_pressed);
+                    lcd_status_resume();                // back to the status screen
+                    break;
+                case 3:
+                    printf("Matrix rain running, press any key to stop\n");
+                    lcd_demo_matrix(console_key_pressed);
+                    lcd_status_resume();
+                    break;
+                default:
+                    printf(ANSI_RED "Unknown LCD test: %d" ANSI_RESET " (use 1-3)\n", test);
+                    lcd_status_resume();
+                    break;
+            }
+    // ***** i2cscan **************
+        } else if (strcmp(line, "i2cscan") == 0) {
+            i2cbus_scan();            
+    // ***** stress **************
+        } else if (strncmp(line, "stress", 6) == 0 && (line[6] == '\0' || line[6] == ' ')) {
+            stress_run(line[6] == ' ' ? atoi(line + 7) : 30, stress_tick);
+
+    // ***** reboot **************
+        } else if (strcmp(line, "reboot") == 0) {
+            printf("Rebooting...\n");
+            sleep_ms(100);              // let the message get out over USB first
+            watchdog_hw->scratch[1] = REBOOT_CMD_MAGIC;   // NEW
+            watchdog_reboot(0, 0, 0);   // reset immediately
+            while (true) tight_loop_contents();   // wait for the reset to happen
+
+    // ***** gpio **************
+        } else if (strncmp(line, "gpio", 4) == 0 && (line[4] == '\0' || line[4] == ' ')) {
+            gpioctl_command(line[4] == ' ' ? line + 5 : "");
+
+    // ***** temp(erature) **************
+        } else if (strcmp(line, "temp") == 0) {
+            float mcu = sysinfo_read_temp_c();
+            printf("MCU (RP2350) : %5.1f C (%5.1f F)\n", mcu, mcu * 9.0f / 5.0f + 32.0f);
+
+            float ambient;
+            if (rtc_temperature(&ambient)) {
+                printf("Ambient (RTC): %5.1f C (%5.1f F)\n", ambient, ambient * 9.0f / 5.0f + 32.0f);
+            } else {
+                printf("Ambient (RTC): not available\n");
+            }
+
+    // ***** memory / registers (peek, poke, dump, setbits, clrbits, mem) ******
+        } else if (memctl_handle(line)) {
+            // handled inside memctl
+
+    // ***** RTC / EEPROM **************
+        } else if (rtc_handle(line)) {
+            // date, date set
+        } else if (eeprom_handle(line)) {
+            // eeread, eewrite, eeprom
+                        
+    // ***** unknown command ********
+        } else if (line[0] != '\0') {
+            //printf("Unknown command: %s (type 'help')\n", line);
+            printf(ANSI_RED "Unknown command: %s" ANSI_RESET " (type 'help')\n", line);
+        }
+}
+
+
+
+int main() {
+    stdio_init_all();
+    sleep_ms(2500); // Optional: gives Windows time to enumerate USB before picotool -f. 
+                    // Also, gives Tera Term time to open the console before the banner and status are printed.
+
+    capture_reset_reason();
+    if (reset_was_reboot_command() || reset_was_run_pin()) {
+        sleep_ms(2500);     // give Tera Term time to reconnect before the banner prints
+    }
+    reserve_gpio_pins();  // mark the system pins as reserved so they can be read but not changed (gpioctl.c)
+    console_init(handle_console_line);
+
+    print_banner();
+    sysinfo_init();
+    pico_led_init();
+    audio_init();
+    lcd_init();
+    
+    i2cbus_init();
+    if (oled_init()) {
+        oled_splash("shred OS", CURRENT_BUILD_VERSION);
+    }
+    
+    rtc_init();
+    eeprom_init();
+
+    multicore_launch_core1(core1_entry);
+    
+    uint8_t count = 0;
+    
+    display_status_on_lcd(true);                    // draw the status screen at startup
+    absolute_time_t next_lcd_update = make_timeout_time_ms(1000);
+
+    while (true) {
+        console_poll();     // handle any incoming console commands
+         
+        if (lcd_status_live && time_reached(next_lcd_update)) {
+            display_status_on_lcd(false);           // refresh values once a second
+            next_lcd_update = make_timeout_time_ms(1000);
+        }
+
+        gpio_put(PICO_DEFAULT_LED_PIN, true);   // blink the onboard LED
+
+        gpio_put_masked(LED_PINS_MASK, ((uint32_t)count & 0xFu) << 18);
+        sleep_ms(LED_DELAY_MS);
+
+        console_poll();     // handle any incoming console commands
+
+        count = (count + 1) & 0x0F; // Counts 0..15 and wraps back to 0
+        gpio_put(PICO_DEFAULT_LED_PIN, false);
+        sleep_ms(LED_DELAY_MS);
+    }
+}
