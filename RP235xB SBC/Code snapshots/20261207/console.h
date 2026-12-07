@@ -1,0 +1,71 @@
+#ifndef CONSOLE_H
+#define CONSOLE_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+// ANSI terminal colors
+#define ANSI_RESET   "\x1b[0m"
+#define ANSI_BOLD    "\x1b[1m"
+#define ANSI_RED     "\x1b[31m"
+#define ANSI_GREEN   "\x1b[32m"
+#define ANSI_YELLOW  "\x1b[33m"
+#define ANSI_BLUE    "\x1b[34m"
+#define ANSI_MAGENTA "\x1b[35m"
+#define ANSI_CYAN    "\x1b[36m"
+#define ANSI_WHITE   "\x1b[37m"
+#define ANSI_GRAY    "\x1b[38;5;244m"
+// Bright variants
+#define ANSI_BRED    "\x1b[91m"
+#define ANSI_BGREEN  "\x1b[92m"
+#define ANSI_BBLUE   "\x1b[94m"
+#define ANSI_BYELLOW "\x1b[93m"
+#define ANSI_BCYAN   "\x1b[96m"
+
+#define CURRENT_BUILD_VERSION "v0.12"
+
+// Line-based command console with two sessions:
+//   CONSOLE_SERIAL: Tera Term over USB serial (stdio_usb)
+//   CONSOLE_LOCAL:  USB keyboard in, HDMI text console (vterm.c) out
+// Each session has its own line editor and history. A command's output goes
+// only to the session that typed it (stdio_filter_driver); anything printed
+// outside a command (start-up, keyboard plugged in, ...) goes to both.
+// Commands run one at a time; the other session's keys wait their turn.
+
+#include "pico/stdio.h"
+
+#define CONSOLE_SERIAL      0
+#define CONSOLE_LOCAL       1
+#define CONSOLE_SESSIONS    2
+
+typedef void (*console_line_handler_t)(const char *line);
+
+// Call once after stdio_init_all(). The handler is called with each
+// completed line (NUL-terminated, without the line ending).
+void console_init(console_line_handler_t handler);
+
+// Where a session's output goes (the local session needs the HDMI console's
+// stdio driver; until then its keys are ignored)
+void console_set_output(int session, stdio_driver_t *drv);
+
+// Call regularly from the main loop. Drains both sessions' queued characters,
+// handles echo/backspace/history, and calls the line handler on Return.
+void console_poll(void);
+
+// A key from the USB keyboard, for the local session (safe from either core)
+void console_input_char(uint8_t ch);
+
+// The session whose command is running (CONSOLE_SERIAL / CONSOLE_LOCAL), or -1
+int console_current_session(void);
+
+// True if a key was pressed in the session running the current command
+// (either session when no command is running); the keys are discarded
+bool console_key_pressed(void);
+
+void print_banner(void);
+
+// 'help' (topic list), 'help TOPIC' or 'help all'. topic may be NULL or empty.
+void print_help(const char *topic);
+
+
+#endif // CONSOLE_H
