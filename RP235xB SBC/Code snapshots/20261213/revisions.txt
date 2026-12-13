@@ -1,7 +1,16 @@
-/*  Changes in v0.15 (13 Dec 2026)    
-    - 7-segment display test: HDSP-5521 (2 digits, common anode) on an MCP23S17
-      port expander, SPI0 slot 6 (mcp23s17.c/.h, seg7.c/.h); 'seg', 'seg test',
-      'seg count [hex] [ms]', 'seg N', 'seg x HH', 'seg raw', 'seg off' ('help gpio')
+/*  Changes in v0.15 (13 Dec 2026)
+    - MCP23S17 16-bit SPI port expander (mcp23s17.c/.h) on SPI0 slot 6 (74HC138 Y6),
+      hardware address 0, 9 MHz: register read/write, 16-bit port writes,
+      probe (writes and reads back two test patterns)
+    - Two-digit 7-segment display (seg7.c/.h): HDSP-5521, common anode, on the
+      expander's ports A (left digit) and B (right digit), 330 ohm per segment:
+        - 'seg', 'seg test', 'seg N', 'seg x HH', 'seg raw LL RR', 'seg off'
+        - 'seg count [hex] [ms]' counts 00-99 or 00-FF and wraps
+          (default decimal, 250 ms; any key stops)
+        - the LCD status screen and background tasks keep running while it counts
+        - the display is cleared at start-up (a reboot leaves the expander's
+          outputs as they were)
+      ('help gpio')
 */
 
 /*  Changes in v0.14 (12 Dec 2026)
