@@ -1,0 +1,45 @@
+; I2S slave transmitter for shred OS.
+; The codec (WM8960) is the clock master: it drives BCK and LRCK, and this
+; state machine sends audio data on DIN in step with them.
+;
+; IN pins:  base = BCK, base + 1 = LRCK (must be consecutive GPIOs)
+; OUT pin:  DIN (to the codec's DAC data input)
+;
+; One 32-bit FIFO word per stereo frame: left sample in bits 31:16, right in
+; bits 15:0. 16 BCK periods per channel (BCK = 32 x sample rate).
+; I2S format: each channel's MSB comes one BCK after the LRCK edge. Data
+; changes on BCK falling edges; the codec samples it on rising edges.
+
+.program i2s_slave_tx
+    wait 1 pin 1            ; sync: wait for the right half of a frame...
+    wait 0 pin 1            ; ...then LRCK falls: the left channel starts
+    wait 1 pin 0            ; let the 1-bit I2S delay pass
+.wrap_target
+    pull noblock            ; next frame; if the FIFO is empty, X (all ones) is
+                            ; sent instead, which is near-silence and keeps sync
+    set x, 31
+bitloop:
+    wait 0 pin 0            ; BCK falling: change data
+    out pins, 1             ; MSB first
+    wait 1 pin 0            ; BCK rising: the codec samples it
+    jmp x-- bitloop
+.wrap
+
+% c-sdk {
+static inline void i2s_slave_tx_program_init(PIO pio, uint sm, uint offset,
+                                             uint din_pin, uint bck_pin) {
+    pio_sm_config c = i2s_slave_tx_program_get_default_config(offset);
+    sm_config_set_out_pins(&c, din_pin, 1);
+    sm_config_set_in_pins(&c, bck_pin);                 // BCK, and LRCK at bck_pin + 1
+    sm_config_set_out_shift(&c, false, false, 32);      // shift left = MSB first, manual pull
+    sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_TX);      // 8-deep TX FIFO
+
+    // BCK and LRCK are plain inputs; DIN is driven by the PIO
+    gpio_init(bck_pin);
+    gpio_init(bck_pin + 1);
+    pio_gpio_init(pio, din_pin);
+    pio_sm_set_consecutive_pindirs(pio, sm, din_pin, 1, true);
+
+    pio_sm_init(pio, sm, offset, &c);
+}
+%}
