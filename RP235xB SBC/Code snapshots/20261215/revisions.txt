@@ -1,0 +1,330 @@
+Changes in v0.18 (15 Dec 2026)
+    - HTTPS for the web server (tls.c, Mbed TLS), with all of the cryptography on
+      core 1; core 0 moves the encrypted bytes between the W5500 and PSRAM rings:
+        - 'web on https', 'web on both', or 'web on' (plain HTTP)
+        - TLS 1.2: ECDHE (X25519 or P-256), ECDSA P-256, ChaCha20-Poly1305 first,
+          AES-GCM; a session cache so returning browsers skip the key exchange
+    - The board's key (P-256) is kept in the EEPROM; the certificate is
+      \CONFIG\BOARD.CRT:
+        - 'web on https' makes a self-signed one naming the address and "shred",
+          and makes a new one if the address changes
+        - 'cert' (names, dates, fingerprint), 'cert new', 'cert csr' and
+          'cert use' (signed by my own CA), 'cert install' (a key and
+          certificate made on a PC; the key file is wiped from the card)
+    - Console login for USB serial and HDMI (login.c):
+        - 'login passwd', 'login on|off', 'login idle MIN', 'lock'; the setting
+          and password are kept in the EEPROM, not on the SD card
+        - locks at start-up, on 'lock', when idle, and when the terminal closes
+          (DTR drop; a command still running is ended first)
+        - locking clears the screen and signing in restores it (the alternate
+          screen); the HDMI console now supports ESC[?1049h/l and its
+          scrollback is hidden while locked
+        - 5 wrong passwords pause the checks for 30 seconds; every attempt is
+          announced on the other consoles
+    - Security log, \Reports\security.log (seclog.c): sign-ins, wrong passwords,
+      locks and changed settings; 'security log [N]'; capped at 512 KB
+      (security.log + security.old), with warnings before old entries are
+      deleted
+    - 'security report': OK / NOTE / WARN with advice, from the network and with
+      the board in hand (secure boot, BOOTSEL, SWD and glitch detectors read
+      from OTP); a copy is saved in \Reports with the date and time
+    - 'web on' (plain HTTP or both), 'telnet on' and 'ftp on' warn that they
+      aren't encrypted
+    
+Changes in v0.17 (15 Dec 2026)
+- QBasic: a QBasic 1.1 interpreter (qbasic.bin) with graphics (SCREEN 1-13), sound (BEEP, SOUND, PLAY), files and folders
+- QBasic: full-screen editor (qbasic, or qbasic FILE): menus, SUB/FUNCTION windows, find, cut/copy/paste
+- QBasic: debugger - F8 step, F10 step over, F9 breakpoints, F7 run to cursor, STOP and Ctrl+Break pause
+- QBasic: Immediate window (F6), working with a paused program's variables
+- QBasic: help on keywords (F1, index, contents) from \BIN\QBASIC.HLP
+- QBasic: qbasic /run FILE runs a program without the editor
+- QBasic: sample programs, from HELLO to a 3D maze, fire, plasma, Life, a benchmark and a self-test
+- Program interface v6 (SDK): date and time, rename, make and remove folders, list a folder
+- Web console: the shred OS console in a web browser
+- Task scheduler: commands run at set times, from \CONFIG\SCHEDULE.CFG
+- Static IP address, mask, gateway and DNS with net ip, saved in \CONFIG\NETWORK.CFG
+- netstat: lists the network connections
+- netscan: finds devices on the network (-r also looks up their names)
+- NTP: run at startup (autoexec.bat), tries several time servers
+- Ping, DNS and NTP share one network socket, freeing one for the web server
+- Command-line editing: move along the line, insert and delete, Ctrl+Left/Right by word
+
+
+Changes in v0.16 (14 Dec 2026)
+    - Telnet server (telnetd.c/.h): a console over the network (port 23, one
+      client), not encrypted
+        - off at start-up; 'telnet', 'telnet on|off', 'telnet passwd [N]',
+          'telnet kick'
+        - fails closed: won't start until a password is set
+        - connections, logins and wrong passwords are announced on HDMI and
+          USB serial; the client is dropped after too many wrong passwords
+    - FTP server (ftpd.c/.h): file transfer with a PC (port 21, one client),
+      not encrypted
+        - off at start-up; 'ftp', 'ftp on|off', 'ftp passwd [N]', 'ftp kick'
+        - root folder \ftproot on the SD card; any user name except
+          anonymous; its own password; fails closed
+        - passive (PASV/EPSV) and active (PORT/EPRT) transfers; LIST, NLST,
+          RETR, STOR, APPE, REST, SIZE, MDTM, rename, delete, folders
+        - logins and wrong passwords announced; 3 wrong passwords end the
+          session
+        - 16 KB store buffer: upload 159 -> 608 KB/s, download 719 KB/s
+    - Passwords (pwhash.c/.h, pwstore.c/.h): telnet, FTP and the web server
+      each have their own, kept in the EEPROM as a salted PBKDF2-HMAC-SHA256
+      hash (records at 0x0FC0, 0x0F80, 0x0F40); 1000 iterations by default,
+      set with 'passwd N'
+    - AUTOEXEC.BAT in the top folder runs at the end of start-up (e.g.
+      'telnet on', 'web on'); its "Running \AUTOEXEC.BAT" and "> command"
+      lines are shown in bright blue
+    - SD card: multi-sector writes (sdcard_write_sectors(): ACMD23 + CMD25);
+      fsbench write 455 -> about 1,480 KB/s (4 KB writes), 1,890 KB/s (16 KB writes)
+    - File commands:
+        - 'fsbench [KB [WRITE_KB]]': the size of each write can be set
+        - 'dir': times in 12-hour AM/PM form; free space on the last line
+        - 'df' renamed 'vol'
+        - Tab completes file and folder names (Shift+Tab steps back), on
+          HDMI, Tera Term and telnet
+        - 'copy FILE' with no destination copies into the current folder;
+          messages show paths with the separator typed (\ or /)
+    - Network:
+        - W5500: socket buffers re-shared (FTP data 8 KB each way, web 2 KB);
+          SPI at 21 MHz; 'net spi [MHZ]' shows or changes the speed
+        - start-up says "link being checked"; "no link" only after 5 s
+          without one
+    - Web server (httpd.c/.h, web/index.html -> httpd_page.h via web/mkpage.py):
+        - off by default; 'web on' in AUTOEXEC.BAT starts it; 'web', 'web on|off',
+          'web passwd [N]', 'web log on|off'
+        - password required; 5 wrong passwords lock it for 30 s; changes need
+          POST and an X-Shred header
+        - Status page: live values and graphs (rails, temperature, memory,
+          network, processor load)
+        - Files page: browse the whole card, upload, download, new folder,
+          rename, delete
+        - Screen page: a picture of the HDMI output (one moment, sent packed)
+        - other files are served from \wwwroot
+    - Processor load (cpuload.c/.h): each core's time by job (console, program,
+      network, video, storage, audio, LCD, USB keyboard, tune/stress,
+      interrupts, idle) in one-second windows; 'status' shows "Core N load"
+      lines; the web Status page shows both cores with the breakdown
+    - 'stress': network, web server, telnet and FTP keep running during the
+      test; core 1's load figure updates during it
+    - Memory: buffers moved from internal RAM to PSRAM (file system, LCD,
+      editor, console history and completion, telnet, program loader); stress
+      test buffers 32 KB -> 4 KB per core. Static RAM 491 -> 410 KB, heap
+      20 -> 101 KB
+    - Firmware build date and time are regenerated on every build
+      (buildstamp.cmake, buildinfo.h)
+    - 5V0 rail shown to three decimals in 'status' and on the web page
+    - 'audio vol N': volume saved to the EEPROM (4 bytes at 0x0F3C) and
+      restored at start-up
+    - Program interface (shredos.h), versions 2 to 5:
+        - 2: graphics (gfx_begin/gfx_end/gfx_frames), held keys and modifiers,
+          NES pads, yield, sound effects (4 voices, mixed into the WM8960)
+        - 3: streamed sound (stream_room/stream_write/stream_stop)
+        - 4: program_path; the kit's shred_beside() keeps a program's files
+          in its own folder
+        - 5: a job on core 1 (core1_start/core1_busy), on its own 12 KB stack
+    - Program kit:
+        - Anarch (first-person shooter, CC0): anarch (320x240), anarchlo
+          (160x120); music and sound; save file beside the program
+        - Licar (3D stunt racing, CC0): licar (213x160), licarhi (320x240),
+          licarlo (160x120), licarpl (plain colors); map models from
+          licar.geo so maps load at once; physics on core 1 while core 0 draws
+        - Snake and Tetris keep their best-score files beside the programws
+        - Snake and Tetris keep their best-score files beside the program
+
+Changes in v0.15 (13 Dec 2026)
+    - MCP23S17 16-bit SPI port expander (mcp23s17.c/.h) on SPI0 slot 6 (74HC138 Y6),
+      hardware address 0, 9 MHz: register read/write, 16-bit port writes,
+      probe (writes and reads back two test patterns)
+    - Two-digit 7-segment display (seg7.c/.h): HDSP-5521, common anode, on the
+      expander's ports A (left digit) and B (right digit), 330 ohm per segment:
+        - 'seg', 'seg test', 'seg N', 'seg x HH', 'seg raw LL RR', 'seg off'
+        - 'seg count [hex] [ms]' counts 00-99 or 00-FF and wraps
+          (default decimal, 250 ms; any key stops)
+        - the LCD status screen and background tasks keep running while it counts
+        - the display is cleared at start-up (a reboot leaves the expander's
+          outputs as they were)
+      ('help gpio')
+
+/*  Changes in v0.14 (12 Dec 2026)
+    - NES controllers (nespad.c/.h) on GPIO40-43: shared LATCH 40 and CLOCK 41,
+      DATA 42 (pad 1) and 43 (pad 2), powered from 3.3 V; 'pad' and 'pad watch'
+      ('help gpio')
+    - 'nes' starts the NES emulator, a separate firmware image in flash (nesboot.c/.h):
+        - pico-infonesPlus built for the shred board (HW_CONFIG 19), at 0x10600000
+          (8 MB partition; the top 2 MB of flash stay Doom's saves)
+        - its menu lists the .nes files in \NES on the SD card; games run from PSRAM
+        - its settings, recent list, SAVES and SAVESTATES also live in \NES
+          (moved there from the root on first start)
+        - file dates from the DS3231 (I2C0, shared with the WM8960)
+        - HDMI or DVI picture, sound through the WM8960 (I2S slave) or HDMI
+        - same early start-up hook as Doom, using the emulator's loader handshake
+          (watchdog scratch[6]/[7]); Settings > Return to boot loader comes back
+        - 'nes info' shows the flash layout and how many ROMs are in \NES
+    - Doom image fixes (built separately, doom_shred.uf2):
+        - overlays drawn on HDMI: end-of-level stats, "Entering ...", the menu
+          outside levels (each frame drawn once, so the overlay state isn't reused)
+        - exit screen: ENDOOM and the A:\ prompt as readable 80x25 text
+          (640x400, 4 bits per pixel, in the game picture's memory)
+    - 'help games' (or 'help doom') now covers Doom and the NES emulator
+*/
+
+/*  Changes in v0.13 (8 Dec 2026)
+    - HDMI connector signals (hdmi.c/.h), through U78 (TPD12S016):
+        - hot-plug detect on GPIO32: connect/disconnect messages
+        - EDID over DDC (I2C1, GPIO38/39): maker, name, preferred mode, HDMI or DVI,
+          audio, 640x480 support; read at start-up and on every connect
+        - 'hdmi', 'hdmi edid [raw]', 'hdmi read', 'hdmi mode dvi|hdmi|auto' (start-up: auto)
+    - True HDMI signaling in video.c (hdmi_island.c/.h): video preamble and guard band
+      on every active line, and data islands with AVI (640x480p60, VIC 1, full-range RGB)
+      and SPD ("shred OS") InfoFrames once per frame; switchable at run time
+    - HDMI audio (hdmi_audio.c/.h): 48 kHz 16-bit stereo LPCM; a data island on every
+      line, with 4-sample audio packets (800 samples per frame), clock regeneration
+      ~1 kHz (N 6144, CTS 25200), Audio InfoFrame; table-driven packet encoder in
+      hdmi_island.c
+        - 'video test 3': the motion test with Ode to Joy as HDMI audio
+    - SD card removal/insertion detection (sdcard.c/.h): GPIO2 card detect, 'sd' command shows the card's presence
+    - FAT32/exFAT files on the SD card (FatFs R0.16; fs.c/.h, fs_diskio.c): mounted at
+      start-up and on insertion; long names; times from the DS3231
+        - ls/dir, cd, pwd, cat/type, write, append, mkdir, rm/del, mv/ren, cp/copy,
+          df, fsbench
+    - Audio file player (player.c/.h): 'play FILE', 'pause', 'stop', 'play' (status);
+      plays in the background through the WM8960; 1.4 s buffer in PSRAM; any sample
+      rate converted to 48 kHz
+        - .wav: PCM 8/16/24/32-bit or 32-bit float, mono or stereo
+        - .mp3: MPEG-1/2/2.5 layer 3, CBR or VBR, ID3 tags skipped (minimp3,
+          public domain; mp3dec.c); decoder memory from the heap while playing
+    - PNG viewer (image.c/.h): 'show FILE' on HDMI, 'show lcd FILE' on the LCD;
+      PNGdec (Apache 2.0) decodes row by row, its memory in PSRAM; up to 8192 pixels
+      wide; shrunk to fit by averaging, or enlarged by a whole number; dithered for
+      RGB332 on HDMI; any key cancels or returns (not supported: interlaced,
+      16 bits per channel)
+    - Console prompt shows the SD card's current folder ("/docs> "; "> " with
+      no card); messages that print by themselves erase the prompt line first
+      and it comes back after, with anything already typed
+    - Text editor (editor.c/.h): 'edit FILE', nano-style, on HDMI and Tera Term
+      (window size asked for; screen restored on exit). 1 MB gap buffer in
+      PSRAM; keeps CRLF line endings; safe save via a temporary file.
+      ^S save, ^X exit, ^F find, ^G go to line, ^K/^U cut/paste lines, ^L redraw
+    - Console raw mode for full-screen programs: single keys, direct output,
+      background messages held back and shown afterward; background work keeps
+      running (background_tasks() in main.c)
+    - NES controllers (nespad.c/.h) on GPIO40-43: shared LATCH 40 and CLOCK 41,
+      DATA 42 (pad 1) and 43 (pad 2); 'pad' and 'pad watch'
+    - 'nes' starts the NES emulator, a separate firmware image in flash (nesboot.c/.h):
+        - pico-infonesPlus built for the shred board (HW_CONFIG 19), at 0x10600000
+          (8 MB partition; the top 2 MB of flash stay Doom's saves)
+        - its menu lists the .nes files in \NES on the SD card; games run from PSRAM
+        - HDMI or DVI picture, sound through the WM8960 (I2S slave) or HDMI
+        - same early start-up hook as Doom, using the emulator's loader handshake
+          (watchdog scratch[6]/[7]); Settings > Return to boot loader comes back
+        - 'nes info' shows the flash layout and how many ROMs are in \NES
+*/
+
+/*  Changes in v0.12 (7 Dec 2026)
+    - USB keyboard host (on GPIO10/11) on core 1: TinyUSB host + Pico-PIO-USB 0.7.3 (lib/Pico-PIO-USB)
+        - USB signaling on PIO0 (TX) / PIO1 (RX); I2S moved to PIO2
+        - tuh_task() runs in core 1's main loop; key reports (tuh_hid_report_received_cb)
+          are turned into characters and queued to the local session
+        - console_input_char() adds a key to the local session's queue (safe from either core)
+        - console_poll() handles the queue, echoing and calling the line handler
+    - HDMI text console (vterm.c/.h): 80x30 text with ANSI colors, blinking cursor, Spleen 8x16 font (vfont.c/.h)
+    - Multi-session support: CONSOLE_SERIAL (Tera Term over USB serial) and CONSOLE_LOCAL (USB keyboard in, HDMI console out)
+        - Each session has its own line editor and history
+        - A command's output goes only to the session that typed it (stdio_filter_driver)
+        - Anything printed outside a command (start-up, keyboard plugged in, ...) goes to both
+        - Commands run one at a time; the other session's keys wait their turn
+    - New 'cls' / 'clear' command: clears the screen of the console that typed it
+    - Help split into topics: 'help' lists them (fits one HDMI screen),
+      'help TOPIC' shows one section, 'help all' shows everything
+    - HDMI console scrollback (1000 lines in PSRAM, 40 in SRAM without PSRAM):
+      Shift+PgUp/PgDn, Shift+Up/Down, Shift+Home/End on the USB keyboard
+    - W5500 Ethernet (w5500.c/.h driver, net.c/.h): SPI0 slot 7, reset GPIO27
+        - MAC made from the board's unique ID (02:xx:xx:xx:xx:xx)
+        - DHCP at start-up, in the background (net_task in the main loop); renews the lease
+        - 'net' status, 'net dhcp', 'net ip ADDR[/BITS] ...' (static, not saved), 'net reset'
+        - 'ping HOST [COUNT]' with DNS lookup; the W5500 answers pings by itself
+        - 'net probe' checks the connection step by step; 'net probe cs [SLOT]' holds an
+          SPI0 chip select low for 15 s so it can be measured
+    - 'doom' starts Doom, a separate firmware image in flash (doomboot.c/.h):
+        - Doom image at 0x10200000, WAD at 0x10300000 (shred-doom project, doom_shred.uf2)
+        - the command sets a watchdog scratch marker and restarts; an early start-up
+          hook jumps into Doom before shred OS sets anything up; quitting Doom
+          restarts into shred OS. 'doom info' shows the flash layout.
+*/
+
+/*  Changes in v0.11 (6 Dec 2026)
+    - Added PSRAM support (QSPI CS1 on GPIO47, 8 MB APS6404L on the board):
+        - psramctl.c/.h: initialization, read/write, and memtest
+        - psram window at 0x11000000 (cached) / 0x15000000 (uncached)
+        - psram is available for general use (from v0.12, the HDMI console scrollback uses the first 240 KB)
+    - SD multi-block reads: sdcard_read_sectors() uses READ_MULTIPLE_BLOCK (CMD18) + CMD12
+    - New 'sdbench [MB]' command: read speed test, single-sector vs multi-block
+    - Power rails reduced to 5V0 and 3V3 (no longer capturing VBUS and 1V1)
+        - LCD status screen: rails card shows 5V0 and 3V3 on one row
+    - Blank line printed after the start-up messages
+    - Added 'selftest' command for a full system regression test (selftest.c/.h)
+*/
+
+/*  Changes in v0.10 (6 Dec 2024)
+    - Changed from Pico 2 to shred RP2350B board
+    - Added spibus.c/.h for shared SPI0 bus (LCD, SD card, W5500)
+*/
+
+/*  Changes in v0.06 (2 Dec 2026)
+    - Added audio output through the WM8960 Audio HAT (wm8960.c/.h)
+        - Codec configured over I2C at 0x1A (write-only; register values cached, each write retried)
+        - WM8960 is the I2S clock master: 24 MHz crystal -> PLL -> 12.288 MHz SYSCLK, 48 kHz, 16-bit
+        - I2S slave PIO program (i2s_slave.pio) on GPIO20 (BCK), GPIO21 (LRCK), GPIO26 (DIN)
+        - DMA ping-pong (2 x 256 frames) on DMA_IRQ_1, below the video interrupt's priority
+        - Sample-source hook (wm8960_set_source) for anything that generates audio
+        - Commands: 'audio' (status, measured stream rate), 'audio tone [HZ]', 'audio song',
+          'audio vol N', 'audio off', 'audio regs', 'audio loop on|off' (mic test), 'audio setup'
+        - Boot report of codec register writes acknowledged / failed
+        - Volume steps: 100% = 0 dB, about 1 dB per 2.5%
+    - Added demo song synthesizer (song.c/.h): "Ode to Joy" (Beethoven, public domain)
+        - 11 voices: sine, triangle, sawtooth, pulse and noise, with envelopes, vibrato and stereo panning
+        - Verse 1: lead, bass and chord pad; verse 2: key change, arpeggio and drums; final chord with crash
+    - Video motion test ('video test 2') now refreshes the LCD status screen once a second (video_set_tick)
+    - ADS1115 now converts at 860 samples/s (about 1.2 ms per reading) so LCD refreshes fit in a video frame
+    - SD card SPI raised to 21 MHz (SD_FAST_HZ; steps from the 126 MHz clk_peri)
+    - Removed the 2-bit LED counter (GPIO26-27); onboard LED remains as the heartbeat
+    - Removed the RP2350 ADC rail pin defines (GPIO26-28 now used by I2S and the buzzer);
+      sysmon.h stops the build if RAILS_USE_ADS1115 is set to 0
+    - gpioctl: GPIO20, 21 and 26 reserved for I2S
+*/
+
+/*  Changes in v0.05 (2 Dec 2026)
+    - Added video output (DVI over HDMI connector) using the RP2350 HSTX on GPIO12-19 (video.c/.h)
+        - 640x480 @ 60 Hz, RGB332 (256 colors)
+        - Frame buffer: full 640x480 (300 KB), or 320x240 doubled (75 KB) via VIDEO_PIXEL_DOUBLE
+        - DMA ping-pong with one transfer per scanline, top-priority IRQ; core 0 load a few percent
+        - Drawing: clear, pixel, fill_rect, line, 5x7 text (scaled), wait_vsync
+        - 'video' command: status with measured frame rate and DMA error check
+        - 'video test 1' test pattern (color bars, 256-color palette, 1-pixel detail)
+        - 'video test 2' motion test (bouncing boxes + spinning wireframe cube, fps / missed frames)
+    - System clock overclocked to 252 MHz, core voltage 1.20 V (VIDEO_SYS_CLOCK_MHZ, video_clock_init())
+        - clk_peri and clk_hstx at clk_sys / 2 = 126 MHz (exact 60 Hz video, same SPI speeds)
+        - 252 MHz is a multiple of 12 MHz, ready for a future PIO-USB keyboard host
+    - Pin changes to free GPIO12-19 for HSTX:
+        - Buzzer moved from GPIO15 to GPIO28
+        - LED counter reduced to 2 bits, moved from GPIO18-21 to GPIO26-27
+ */
+
+/*  Changes in v0.04 (30 Nov 2026)
+    - Added ADS1115 support for voltage rail readings (VBUS, VSYS, 3V3, and 1V1)
+    - Added SD card support (SPI1, shared with the LCD module): sdread, sdwrite, sdinit, and sd commands
+*/
+
+/*  Changes in v0.03 (29 Nov 2026)
+    - Added I2C support for OLED, RTC, and EEPROM
+    - Added 'i2cscan' command to list devices on the I2C bus
+    - Added OLED splash screen at startup (if OLED is present)
+    - Added RTC support (DS3231) and 'date' command to show/set the time
+    - Added EEPROM support and 'eeread', 'eewrite' and 'eeprom' commands
+    - Added 'temp' command to show MCU and ambient (RTC) temperatures
+    - Added voltage rail reading via ADC GPIO (VBUS, VSYS, 3V3, and 1V1)
+        -displayed in status command and on the LCD status screen
+    - GPIO23 driven high (SMPS PWM mode) for lower ADC noise
+
+*/
