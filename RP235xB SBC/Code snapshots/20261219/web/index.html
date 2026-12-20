@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>shred OS</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--ink:#1c2430;--dim:#667085;--line:#d9dee6;--acc:#0b6bcb;--acc2:#d9730d;--bad:#c62828;--ok:#1b7f3b}
+@media(prefers-color-scheme:dark){:root{--bg:#12161c;--card:#1b212b;--ink:#e6eaf0;--dim:#98a2b3;--line:#2c3542;--acc:#5aa9ff;--acc2:#ffb454;--bad:#ff6b6b;--ok:#5fd38a}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.45 system-ui,Segoe UI,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;align-items:center;gap:16px;padding:10px 18px;background:var(--card);border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font-size:18px;margin:0}header .v{color:var(--dim);font-size:13px}
+nav{margin-left:auto;display:flex;gap:4px}
+nav button,button.b{font:inherit;padding:6px 14px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:6px;cursor:pointer}
+nav button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+main{max-width:1000px;margin:0 auto;padding:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+.card h2{font-size:12px;font-weight:600;color:var(--dim);margin:0 0 4px;text-transform:uppercase;letter-spacing:.04em}
+.big{font-size:26px;font-weight:600}.sub{color:var(--dim);font-size:13px}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;background:var(--acc)}
+canvas{width:100%;height:150px;display:block}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}
+th{font-size:12px;color:var(--dim);text-transform:uppercase;letter-spacing:.04em}td.n{text-align:right;white-space:nowrap}
+td a{color:var(--acc);text-decoration:none;cursor:pointer}td.act{white-space:nowrap;text-align:right}td.act a{margin-left:12px}
+.path{display:flex;gap:4px;align-items:center;flex-wrap:wrap;margin-bottom:10px}.path a{color:var(--acc);cursor:pointer}
+.tools{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
+#drop{border:2px dashed var(--line);border-radius:8px;padding:14px;text-align:center;color:var(--dim);margin-bottom:10px}
+#drop.over{border-color:var(--acc);color:var(--acc)}
+#msg{min-height:1.4em;margin:8px 0;color:var(--dim)}#msg.bad{color:var(--bad)}#msg.ok{color:var(--ok)}
+#dot{width:9px;height:9px;border-radius:50%;background:var(--dim);display:inline-block;margin-right:6px}
+#dot.ok{background:var(--ok)}#dot.bad{background:var(--bad)}
+#shot{width:100%;height:auto;max-width:960px;aspect-ratio:4/3;display:block;margin:0 auto;background:#000;border:1px solid var(--line);image-rendering:pixelated}
+#shot.ctl{outline:3px solid var(--acc2);cursor:crosshair}#shot.ctl:focus{outline-color:var(--bad)}#shot:fullscreen{width:100%;height:100%;max-width:none;outline:none;border:0;margin:0;object-fit:contain;background:#000}
+button.b.k{padding:6px 9px;font-size:13px}
+.tools label{display:flex;gap:6px;align-items:center}.tools select{font:inherit;padding:5px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+.hide{display:none}
+#term{background:#0c0c0c;color:#c8c8c8;font:14px/1.25 Consolas,"Cascadia Mono","DejaVu Sans Mono",Menlo,monospace;padding:8px;border:1px solid var(--line);border-radius:6px;height:calc(30 * 1.25em + 18px);overflow-y:auto;overflow-x:auto;white-space:pre;outline:none;cursor:text}
+#term:focus{border-color:var(--acc)}
+#term div{height:1.25em}
+#term .cur{outline:1px solid #c8c8c8;outline-offset:-1px}
+#term:focus .cur{background:#c8c8c8!important;color:#0c0c0c!important;animation:blink 1s step-end infinite}
+@keyframes blink{50%{background:transparent;color:inherit}}
+</style></head><body>
+<header><h1>shred OS</h1><span class="v" id="ver"></span><span class="v"><i id="dot"></i><span id="conn">connecting</span></span>
+<nav><button id="tS" class="on">Status</button><button id="tF">Files</button><button id="tV">Screen</button><button id="tC">Console</button><button id="tW">Firmware</button></nav></header>
+<main>
+<section id="pS">
+<div class="grid">
+<div class="card"><h2>Temperature</h2><div class="big" id="temp">-</div><div class="sub" id="tempf"></div></div>
+<div class="card"><h2>5 V rail</h2><div class="big" id="v5">-</div><div class="sub">volts</div></div>
+<div class="card"><h2>3.3 V rail</h2><div class="big" id="v33">-</div><div class="sub">volts</div></div>
+<div class="card"><h2>Uptime</h2><div class="big" id="up">-</div><div class="sub" id="clock"></div></div>
+<div class="card"><h2>Core 0</h2><div class="big" id="c0">-</div><div class="sub" id="c0s"></div><div class="bar"><i id="c0b"></i></div></div>
+<div class="card"><h2>Core 1</h2><div class="big" id="c1">-</div><div class="sub" id="c1s"></div><div class="bar"><i id="c1b" style="background:var(--acc2)"></i></div></div>
+<div class="card"><h2>Internal RAM</h2><div class="big" id="ram">-</div><div class="sub" id="rams"></div><div class="bar"><i id="ramb"></i></div></div>
+<div class="card"><h2>PSRAM</h2><div class="big" id="ps">-</div><div class="sub" id="pss"></div><div class="bar"><i id="psb"></i></div></div>
+<div class="card"><h2>SD card</h2><div class="big" id="sd">-</div><div class="sub" id="sds"></div><div class="bar"><i id="sdb"></i></div></div>
+<div class="card"><h2>Network</h2><div class="big" id="ip" style="font-size:20px">-</div><div class="sub" id="net"></div></div>
+</div>
+<div class="grid" style="margin-top:12px">
+<div class="card"><h2>Processor busy, last <span class="span"></span> <span style="text-transform:none;letter-spacing:0">&nbsp; <b style="color:var(--acc)">&#9632;</b> core 0 &nbsp; <b style="color:var(--acc2)">&#9632;</b> core 1</span></h2><canvas id="cP"></canvas></div>
+<div class="card"><h2>Temperature, last <span class="span"></span></h2><canvas id="cT"></canvas></div>
+<div class="card"><h2>5 V rail, last <span class="span"></span></h2><canvas id="c5"></canvas></div>
+<div class="card"><h2>3.3 V rail, last <span class="span"></span></h2><canvas id="c3"></canvas></div>
+</div>
+<p class="sub" id="foot"></p>
+</section>
+<section id="pF" class="hide">
+<div class="path" id="crumbs"></div>
+<div class="tools"><button class="b" id="up1">Upload files</button><button class="b" id="mk">New folder</button><button class="b" id="rf">Refresh</button><button class="b" id="bk" title="The whole SD card as one ZIP file">Back up the SD card</button>
+<input type="file" id="pick" multiple class="hide"></div>
+<div id="drop">Drop files here to upload them to this folder</div>
+<div id="msg"></div>
+<table><thead><tr><th>Name</th><th style="text-align:right">Size</th><th>Changed</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+</section>
+<section id="pV" class="hide">
+<div class="tools"><button class="b" id="vr">Refresh</button>
+<label><input type="checkbox" id="va" checked> Keep refreshing, every</label>
+<select id="vi"><option value="0">as fast as it goes</option><option value="1000" selected>second</option><option value="2000">2 seconds</option><option value="5000">5 seconds</option><option value="10000">10 seconds</option></select>
+<button class="b" id="vs">Save as PNG</button><span class="sub" id="vinfo"></span></div>
+<div class="tools"><button class="b" id="rtake">Take control</button><button class="b hide" id="rgo">Let go</button>
+<span id="rkeys" class="tools hide" style="margin:0"><button class="b k" data-k="e3" title="The Windows key: shredx's Start menu">Win</button><button class="b k" data-k="e2,3d">Alt+F4</button><button class="b k" data-k="e2,2b">Alt+Tab</button><button class="b k" data-k="e0,1a">Ctrl+W</button><button class="b k" data-k="e0,6">Ctrl+C</button><button class="b k" data-k="29">Esc</button><button class="b k" id="rcopy" title="Copy the board's clipboard to this computer (Ctrl+C or Ctrl+X on the picture does it too)">Copy</button><button class="b k" id="rpaste" title="Paste this computer's clipboard (or press Ctrl+V on the picture)">Paste</button><button class="b k" id="rfull">Full screen</button></span>
+<span class="sub" id="rinfo"></span></div>
+<canvas id="shot" width="640" height="480"></canvas>
+<textarea id="rpin" aria-hidden="true" tabindex="-1" style="position:fixed;left:-9999px;top:0;width:10px;height:10px;opacity:0"></textarea>
+<p class="sub">The HDMI picture, copied at one moment and sent packed. While this tab is open the board spends a little of its time on it; a game will run slightly slower.
+<b>Take control</b> uses the board's keyboard and mouse from here: click the picture, then type and point as if you were at the board (only over HTTPS, and only after <code>web remote on</code> at the board; the board shows who has control). The buttons send keys the browser keeps for itself; in full screen most of them pass through in Chrome and Edge.
+<b>Copy</b> brings what's on shredx's clipboard (copied in Notepad, say) to this computer's clipboard, up to 16 KB; Ctrl+C or Ctrl+X on the picture does it too, once the board has copied something new. <b>Paste</b> sends this computer's clipboard text, up to 16 KB. Ctrl+V on the picture does the same when that text is new; with nothing new there, it's the board's own Ctrl+V (pasting what you copied on the board). Pasted text: on the shredx desktop it goes on shredx's clipboard and is pasted into the active window; at the console or in shredx's Terminal it's typed in, each line break pressing Enter. Letters the board can't show become their nearest plain ones.</p>
+</section>
+<section id="pW" class="hide">
+<div class="grid">
+<div class="card"><h2>Running</h2><div class="big" id="wver" style="font-size:20px">-</div><div class="sub" id="wstate"></div></div>
+<div class="card"><h2>Rollback copy</h2><div class="big" id="wrb" style="font-size:20px">-</div><div class="sub">the version from before the last update</div>
+<div class="tools" style="margin-top:8px"><button class="b" id="wback" disabled>Roll back</button></div></div>
+<div class="card"><h2>Bootloader</h2><div class="big" id="wbl" style="font-size:20px">-</div><div class="sub">changed only over USB (BOOTSEL)</div></div>
+</div>
+<div class="card" style="margin-top:12px"><h2>Install a new version</h2>
+<p class="sub" style="margin:4px 0 10px">Pick the <b>rp235x.uf2</b> your build made. It's uploaded to <code>\FIRMWARE</code> on the SD card and checked first;
+nothing changes until you press Install. Then the board restarts, its bootloader puts the new version in place (the LED blinks quickly
+for a while), and it starts. If the new version doesn't start properly, the bootloader puts this one back by itself.</p>
+<div class="tools"><input type="file" id="wfile" accept=".uf2"><button class="b" id="wcheck">Upload and check</button>
+<button class="b hide" id="winst" style="background:var(--acc);border-color:var(--acc);color:#fff">Install</button><button class="b hide" id="wcan">Cancel</button></div>
+<div id="wmsg"></div><div class="sub" id="winfo"></div>
+</div>
+</section>
+<section id="pC" class="hide">
+<div class="tools"><span class="sub" id="cinfo">Not connected</span>
+<button class="b hide" id="ctake">Take over</button><button class="b hide" id="copen">Connect</button><button class="b" id="cclose">Disconnect</button></div>
+<div id="term" tabindex="0"></div>
+<p class="sub">A console like telnet's, in the browser: click it and type. Ctrl+C copies a selection; with nothing selected it goes to the board. Paste with Ctrl+V. Not encrypted.</p>
+</section>
+</main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+// The board serves one connection at a time, so requests go out one by one,
+// and one that finds the door shut for a moment is tried again.
+let chain=Promise.resolve();
+function ask(url,opt){
+  const run=async()=>{
+    for(let t=0;;t++){
+      try{
+        const o=Object.assign({cache:"no-store"},opt||{});
+        if(o.method==="POST")o.headers=Object.assign({"X-Shred":"1"},o.headers||{});
+        const r=await fetch(url,o);
+        if(r.status===401)throw new Error("not signed in: reload the page");
+        return r;
+      }catch(e){
+        if(t>=6||String(e.message).startsWith("not signed"))throw e;
+        await new Promise(k=>setTimeout(k,40*(t+1)*(t+1)));
+      }
+    }
+  };
+  const p=chain.then(run,run); chain=p.catch(()=>{}); return p;
+}
+const enc=encodeURIComponent;
+function size(n){ if(n<1024)return n+" B"; const u=["KB","MB","GB"]; let i=-1; do{n/=1024;i++}while(n>=1024&&i<2); return n.toFixed(n<10?1:0)+" "+u[i]; }
+function span(s){ const d=Math.floor(s/86400),h=Math.floor(s/3600)%24,m=Math.floor(s/60)%60; return d?d+"d "+h+"h":h?h+"h "+m+"m":m+"m "+(s%60)+"s"; }
+
+// ---- Status ----
+const hist={t:[],v5:[],v3:[],p0:[],p1:[]}, KEEP=300, EVERY=2000;
+// One line, or two (data2, drawn in the second color). With 'fixed' the scale is fixed[0]..fixed[1].
+function chart(cv,data,unit,digits,data2,fixed){
+  const dpr=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;
+  if(cv.width!==w*dpr){cv.width=w*dpr;cv.height=h*dpr}
+  const c=cv.getContext("2d"); c.setTransform(dpr,0,0,dpr,0,0); c.clearRect(0,0,w,h);
+  const st=getComputedStyle(document.documentElement), ink=st.getPropertyValue("--dim"), acc=st.getPropertyValue("--acc"), acc2=st.getPropertyValue("--acc2"), line=st.getPropertyValue("--line");
+  const v=data.concat(data2||[]).filter(x=>x!==null); if(v.length<2){c.fillStyle=ink;c.fillText("collecting...",8,16);return}
+  let lo,hi; if(fixed){lo=fixed[0];hi=fixed[1]}else{lo=Math.min(...v);hi=Math.max(...v); const pad=Math.max((hi-lo)*0.15,Math.pow(10,-digits)*2); lo-=pad; hi+=pad}
+  const L=46,R=6,T=8,B=18,X=i=>L+(w-L-R)*i/(KEEP-1),Y=y=>T+(h-T-B)*(1-(y-lo)/(hi-lo));
+  c.strokeStyle=line;c.fillStyle=ink;c.font="11px system-ui,sans-serif";c.lineWidth=1;
+  for(let k=0;k<=2;k++){const y=lo+(hi-lo)*k/2;c.beginPath();c.moveTo(L,Y(y));c.lineTo(w-R,Y(y));c.stroke();c.fillText(y.toFixed(digits)+unit,2,Y(y)+4)}
+  const draw=(d,col)=>{c.strokeStyle=col;c.lineWidth=1.6;c.beginPath();let pen=false;const off=KEEP-d.length;
+    d.forEach((y,i)=>{if(y===null){pen=false;return}const x=X(i+off);if(pen)c.lineTo(x,Y(y));else{c.moveTo(x,Y(y));pen=true}});c.stroke()};
+  if(data2)draw(data2,acc2); draw(data,acc);
+}
+// "interrupts 21%, console 3%": a core's jobs, biggest first, leaving out anything under half a percent
+function jobs(j){const a=Object.entries(j).filter(e=>e[1]>=5).sort((x,y)=>y[1]-x[1]).map(e=>e[0]+" "+(e[1]/10).toFixed(e[1]<100?1:0)+"%");return a.length?a.join(", "):"idle"}
+function bar(id,used,total){$(id).style.width=(total?Math.min(100,100*used/total):0)+"%"}
+let fails=0;
+async function poll(){
+  try{
+    const s=await (await ask("/api/status")).json(); fails=0;
+    $("dot").className="ok"; $("conn").textContent="live";
+    $("ver").textContent=s.version+", built "+s.build;
+    $("temp").textContent=s.temp_c.toFixed(1)+" °C"; $("tempf").textContent=(s.temp_c*9/5+32).toFixed(1)+" °F";
+    $("v5").textContent=s.rails?s.v5.toFixed(3):"-"; $("v33").textContent=s.rails?s.v3v3.toFixed(3):"-";
+    $("up").textContent=span(s.uptime_s); $("clock").textContent=s.time||"clock not set";
+    const cpu=s.cpu||[];
+    [0,1].forEach(k=>{const c=cpu[k];if(!c){$("c"+k).textContent="-";return}
+      $("c"+k).textContent=(c.busy/10).toFixed(c.busy<100?1:0)+"%";$("c"+k+"s").textContent=jobs(c.jobs);$("c"+k+"b").style.width=c.busy/10+"%"});
+    hist.p0.push(cpu[0]?cpu[0].busy/10:null); hist.p1.push(cpu[1]?cpu[1].busy/10:null);
+    $("ram").textContent=Math.round(100*s.ram_static/s.ram_total)+"%"; $("rams").textContent=size(s.ram_static)+" of "+size(s.ram_total)+" fixed; heap "+size(s.heap_used)+" of "+size(s.heap_total); bar("ramb",s.ram_static,s.ram_total);
+    if(s.psram_total){$("ps").textContent=Math.round(100*s.psram_used/s.psram_total)+"%";$("pss").textContent=size(s.psram_used)+" of "+size(s.psram_total);bar("psb",s.psram_used,s.psram_total)}else{$("ps").textContent="none"}
+    if(s.sd_total){$("sd").textContent=size(s.sd_free)+" free";$("sds").textContent="of "+size(s.sd_total)+(s.sd_label?", '"+s.sd_label+"'":"");bar("sdb",s.sd_total-s.sd_free,s.sd_total)}else{$("sd").textContent="no card";$("sds").textContent="";bar("sdb",0,1)}
+    $("ip").textContent=s.ip; $("net").textContent=s.link+", "+s.clk_mhz.toFixed(0)+" MHz processor";
+    $("foot").textContent="Web requests served: "+s.requests+". Updated every "+EVERY/1000+" seconds while this page is open.";
+    hist.t.push(s.temp_c); hist.v5.push(s.rails?s.v5:null); hist.v3.push(s.rails?s.v3v3:null);
+  }catch(e){
+    if(++fails>=2){$("dot").className="bad";$("conn").textContent="no answer";}
+    hist.t.push(null);hist.v5.push(null);hist.v3.push(null);hist.p0.push(null);hist.p1.push(null);
+  }
+  for(const k in hist)if(hist[k].length>KEEP)hist[k].shift();
+  document.querySelectorAll(".span").forEach(e=>e.textContent=span(Math.round(hist.t.length*EVERY/1000)));
+  if(!$("pS").classList.contains("hide")){chart($("cP"),hist.p0,"%",0,hist.p1,[0,100]);chart($("cT"),hist.t," °C",1);chart($("c5"),hist.v5," V",3);chart($("c3"),hist.v3," V",3)}
+}
+
+// ---- Files ----
+let cwd="/";
+function say(t,cls){$("msg").textContent=t;$("msg").className=cls||""}
+function join(d,n){return (d==="/"?"":d)+"/"+n}
+function el(tag,text,fn){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(fn)e.onclick=fn;return e}
+async function list(dir){
+  try{
+    const r=await ask("/api/list?path="+enc(dir)); if(!r.ok){say("Can't open "+dir+": "+await r.text(),"bad");return}
+    const j=await r.json(); cwd=dir;
+    const cr=$("crumbs"); cr.textContent=""; cr.append(el("a","SD card",()=>list("/")));
+    let p=""; dir.split("/").filter(x=>x).forEach(part=>{p+="/"+part;const q=p;cr.append(el("span","/"),el("a",part,()=>list(q)))});
+    j.entries.sort((a,b)=>(b.d-a.d)||a.n.localeCompare(b.n,undefined,{sensitivity:"base"}));
+    const rows=$("rows"); rows.textContent="";
+    if(!j.entries.length){const tr=el("tr");const td=el("td","(empty folder)");td.colSpan=4;td.style.color="var(--dim)";tr.append(td);rows.append(tr)}
+    for(const e of j.entries){
+      const tr=el("tr"),full=join(dir,e.n),name=el("td");
+      name.append(e.d?el("a","📁 "+e.n,()=>list(full)):el("span",e.n));
+      const act=el("td");act.className="act";
+      if(!e.d)act.append(el("a","Download",()=>download(full,e.n)));
+      act.append(el("a","Rename",()=>rename(full,e.n)),el("a","Delete",()=>del(full,e.n,e.d)));
+      const sz=el("td",e.d?"":size(e.s));sz.className="n";sz.title=e.d?"":e.s.toLocaleString()+" bytes";
+      tr.append(name,sz,el("td",e.t),act);rows.append(tr);
+    }
+  }catch(e){say("Can't read the folder: "+e.message,"bad")}
+}
+async function post(url){const r=await ask(url,{method:"POST"});if(!r.ok)throw new Error(await r.text());return r}
+async function download(path,name){
+  say("Downloading "+name+"...");
+  try{const r=await ask("/api/get?path="+enc(path));if(!r.ok)throw new Error(await r.text());
+    const b=await r.blob(),a=document.createElement("a");a.href=URL.createObjectURL(b);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);say("Downloaded "+name+" ("+size(b.size)+")","ok")}
+  catch(e){say("Download failed: "+e.message,"bad")}
+}
+async function del(path,name,isDir){
+  if(!confirm("Delete "+(isDir?"the folder ":"")+name+"?"))return;
+  try{await post("/api/delete?path="+enc(path));say("Deleted "+name,"ok")}catch(e){say("Can't delete "+name+": "+e.message,"bad")} list(cwd);
+}
+async function rename(path,name){
+  const to=prompt("New name for "+name,name); if(!to||to===name)return;
+  if(/[\\/]/.test(to)){say("A name can't contain / or \\","bad");return}
+  try{await post("/api/rename?from="+enc(path)+"&to="+enc(join(cwd,to)));say("Renamed to "+to,"ok")}catch(e){say("Can't rename: "+e.message,"bad")} list(cwd);
+}
+async function mkdir(){
+  const n=prompt("Name of the new folder"); if(!n)return;
+  try{await post("/api/mkdir?path="+enc(join(cwd,n)));say("Made "+n,"ok")}catch(e){say("Can't make the folder: "+e.message,"bad")} list(cwd);
+}
+async function upload(files){
+  const dir=cwd; let done=0;
+  for(const f of files){
+    say("Uploading "+f.name+" ("+size(f.size)+")...");
+    try{const t0=performance.now();const r=await ask("/api/put?path="+enc(join(dir,f.name)),{method:"POST",body:f,headers:{"Content-Type":"application/octet-stream"}});
+      if(!r.ok)throw new Error(await r.text()); done++;
+      const s=(performance.now()-t0)/1000; say("Uploaded "+f.name+" ("+size(f.size)+(s>0.5?", "+size(f.size/s)+"/s":"")+")","ok")}
+    catch(e){say("Upload of "+f.name+" failed: "+e.message,"bad");break}
+  }
+  if(files.length>1&&done===files.length)say("Uploaded "+done+" files","ok");
+  list(dir);
+}
+$("up1").onclick=()=>$("pick").click(); $("pick").onchange=e=>{upload([...e.target.files]);e.target.value=""};
+$("mk").onclick=mkdir; $("rf").onclick=()=>{say("");list(cwd)};
+$("bk").onclick=async()=>{
+  say("Counting what is on the card...");
+  try{const r=await ask("/api/backup?info=1");if(!r.ok)throw new Error(await r.text());const i=await r.json();
+    say("Timing the connection...");
+    let est="",rate=i.rate,how=" (the last download's speed)";
+    if(!rate)try{const q=await ask("/api/backup?test=512"),t0=performance.now(),b=await q.arrayBuffer(),secs=(performance.now()-t0)/1000;
+      // a short test runs about twice as fast as a whole download (which also goes
+      // through every file's entry, and shares the board with everything else)
+      if(q.ok&&secs>0){rate=b.byteLength/secs*0.55;how=" (a rough figure from a short test)"}}catch(e){}
+    if(rate){const s=i.zip/rate,m=Math.round(s/60);
+      est="At about "+size(rate)+"/s"+how+" that takes roughly "+(s<90?Math.max(5,Math.round(s/5)*5)+" seconds":m<90?m+" minutes":Math.floor(m/60)+" h "+(m%60)+" min")+"; your browser shows how it is going. "}
+    say("");
+    if(!confirm("Back up the whole SD card: "+i.files+" files, "+size(i.zip)+" as one ZIP file.\n\n"+est+"Keep the card's files as they are until it is done.\n\nDownload it now?"))return;
+    const a=document.createElement("a");a.href="/api/backup";a.download="";document.body.append(a);a.click();a.remove();
+    say("The backup is downloading: your browser's downloads show how it is going.","ok")}
+  catch(e){say("Backup: "+e.message,"bad")}};
+const dz=$("drop");
+["dragenter","dragover"].forEach(n=>addEventListener(n,e=>{e.preventDefault();if(!$("pF").classList.contains("hide"))dz.classList.add("over")}));
+["dragleave","drop"].forEach(n=>addEventListener(n,e=>{e.preventDefault();dz.classList.remove("over")}));
+addEventListener("drop",e=>{if(!$("pF").classList.contains("hide")&&e.dataTransfer.files.length)upload([...e.dataTransfer.files])});
+
+// ---- Screen ----
+// One byte per pixel, RRRGGGBB, packed: a control byte n, then n+1 bytes as they
+// are (n < 128) or the next byte repeated n-126 times (n >= 128).
+const pal=new Uint32Array(256);
+for(let v=0;v<256;v++){const r=Math.round((v>>5)*255/7),g=Math.round(((v>>2)&7)*255/7),b=(v&3)*85;pal[v]=(255<<24)|(b<<16)|(g<<8)|r}
+let shotBusy=false,shotTimer=0,shotAt=null;
+async function shot(){
+  if(shotBusy||RC.id)return; shotBusy=true; clearTimeout(shotTimer);
+  try{
+    const t0=performance.now(),r=await ask("/api/screen"); if(!r.ok)throw new Error(await r.text());
+    const d=new Uint8Array(await r.arrayBuffer());
+    if(d.length<8||d[0]!==83||d[1]!==72||d[2]!==82||d[3]!==49)throw new Error("not a picture");
+    const w=d[4]|d[5]<<8,h=d[6]|d[7]<<8,cv=$("shot");
+    if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
+    const c=cv.getContext("2d"),im=c.createImageData(w,h),px=new Uint32Array(im.data.buffer),total=w*h;
+    let o=0,i=8;
+    while(i<d.length&&o<total){
+      const n=d[i++];
+      if(n<128){for(let k=0;k<=n&&o<total&&i<d.length;k++)px[o++]=pal[d[i++]]}
+      else{const v=pal[d[i++]],e=Math.min(total,o+n-126);px.fill(v,o,e);o=e}
+    }
+    if(o<total)throw new Error("the picture was cut short");
+    c.putImageData(im,0,0); shotAt=new Date();
+    $("vinfo").textContent=w+"x"+h+", "+size(d.length)+" sent in "+((performance.now()-t0)/1000).toFixed(2)+" s, at "+shotAt.toLocaleTimeString();
+  }catch(e){$("vinfo").textContent="No picture: "+e.message}
+  shotBusy=false;
+  if($("va").checked&&!$("pV").classList.contains("hide"))shotTimer=setTimeout(shot,+$("vi").value);
+}
+$("vr").onclick=shot; $("va").onchange=()=>{if($("va").checked)shot();else clearTimeout(shotTimer)}; $("vi").onchange=()=>{if($("va").checked){clearTimeout(shotTimer);shot()}};
+$("vs").onclick=()=>{const t=shotAt||new Date(),z=n=>String(n).padStart(2,"0");
+  $("shot").toBlob(b=>{const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="shred-"+t.getFullYear()+z(t.getMonth()+1)+z(t.getDate())+"-"+z(t.getHours())+z(t.getMinutes())+z(t.getSeconds())+".png";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)},"image/png")};
+
+
+// ---- Remote control: this page's keys and mouse act on the board's screen ----
+// The picture comes as the 16x16 tiles that changed since the frame we have
+// ("SHR2", w, h, frame, tiles, more; then each tile's column, row and 256
+// pixels packed as above). Keys go as HID usage codes: d/u (down/up) in hex;
+// the mouse as mX,Y,BUTTONS and wheel wX,Y,STEPS; events joined with '.'.
+const RC={id:null,have:0,busy:false,timer:0,q:[],sending:false,held:new Set(),btn:0,img:null,frames:0,bytes:0,t0:0,rate:""};
+const HID={Enter:0x28,Escape:0x29,Backspace:0x2a,Tab:0x2b,Space:0x2c,Minus:0x2d,Equal:0x2e,BracketLeft:0x2f,BracketRight:0x30,
+  Backslash:0x31,Semicolon:0x33,Quote:0x34,Backquote:0x35,Comma:0x36,Period:0x37,Slash:0x38,CapsLock:0x39,PrintScreen:0x46,
+  ScrollLock:0x47,Pause:0x48,Insert:0x49,Home:0x4a,PageUp:0x4b,Delete:0x4c,End:0x4d,PageDown:0x4e,ArrowRight:0x4f,ArrowLeft:0x50,
+  ArrowDown:0x51,ArrowUp:0x52,NumLock:0x53,NumpadDivide:0x54,NumpadMultiply:0x55,NumpadSubtract:0x56,NumpadAdd:0x57,NumpadEnter:0x58,
+  Numpad0:0x62,NumpadDecimal:0x63,IntlBackslash:0x64,ContextMenu:0x65,ControlLeft:0xe0,ShiftLeft:0xe1,AltLeft:0xe2,MetaLeft:0xe3,
+  ControlRight:0xe4,ShiftRight:0xe5,AltRight:0xe6,MetaRight:0xe7,OSLeft:0xe3,OSRight:0xe7};
+for(let i=0;i<26;i++)HID["Key"+String.fromCharCode(65+i)]=4+i;
+for(let i=1;i<=9;i++){HID["Digit"+i]=0x1d+i;HID["Numpad"+i]=0x58+i}
+HID.Digit0=0x27; for(let i=1;i<=12;i++)HID["F"+i]=0x39+i;
+const cvs=$("shot"); cvs.tabIndex=0;
+function rcSay(t){$("rinfo").textContent=RC.note&&performance.now()<RC.noteUntil?RC.note:t}
+function rcNote(t){RC.note=t;RC.noteUntil=performance.now()+6000;$("rinfo").textContent=t}
+function rcUi(on){
+  $("rtake").classList.toggle("hide",on); $("rgo").classList.toggle("hide",!on); $("rkeys").classList.toggle("hide",!on);
+  ["vr","va","vi","vs"].forEach(id=>$(id).disabled=on); cvs.classList.toggle("ctl",on);
+}
+async function rcOpen(take){
+  if(location.protocol!=="https:"){rcSay("Remote control works only over HTTPS: open https://"+location.host+"/");return}
+  try{
+    const r=await ask("/api/remote/open"+(take?"?take=1":""),{method:"POST"}),t=await r.text();
+    if(r.status===409&&t.startsWith("in use")){if(confirm("Someone at "+t.slice(12)+" has control now. Take it over?"))return rcOpen(true);return}
+    if(!r.ok)throw new Error(t);
+    RC.id=JSON.parse(t).id; RC.have=0; RC.held.clear(); RC.btn=0; RC.q=[]; RC.frames=RC.bytes=0; RC.t0=performance.now(); RC.rate="";
+    clearTimeout(shotTimer); rcUi(true); rcSay("In control: click the picture, then type."); cvs.focus(); rcFrame();
+    RC.clip=null; rcClipGet().then(c=>{if(c)RC.clip=c.v}).catch(()=>{});      // (what's there now: Ctrl+C copies only what's new)
+  }catch(e){rcSay("Can't take control: "+e.message)}
+}
+function rcEnd(msg){
+  if(!RC.id)return; RC.id=null; clearTimeout(RC.timer); RC.held.clear(); RC.btn=0; RC.q=[];
+  rcUi(false); rcSay(msg||""); if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+  if($("va").checked&&!$("pV").classList.contains("hide"))shot();
+}
+async function rcLetGo(){
+  const id=RC.id; if(!id)return;
+  rcSend("r"); await rcFlush(); rcEnd("Let go.");
+  try{await ask("/api/remote/close?id="+id,{method:"POST"})}catch(e){}
+}
+async function rcFrame(){
+  if(!RC.id||RC.busy)return; RC.busy=true; clearTimeout(RC.timer);
+  let more=false,wait=100;
+  try{
+    const r=await ask("/api/remote/screen?id="+RC.id+"&have="+RC.have);
+    if(r.status===410){RC.busy=false;rcEnd("Remote control ended: taken over, cut off or turned off at the board, or quiet too long.");return}
+    if(!r.ok)throw new Error(await r.text());
+    const d=new Uint8Array(await r.arrayBuffer());
+    if(d.length<15||d[0]!==83||d[1]!==72||d[2]!==82||d[3]!==50)throw new Error("not a picture");
+    const w=d[4]|d[5]<<8,h=d[6]|d[7]<<8,frame=(d[8]|d[9]<<8|d[10]<<16|d[11]<<24)>>>0,n=d[12]|d[13]<<8;
+    more=d[14]!==0;
+    if(cvs.width!==w||cvs.height!==h){cvs.width=w;cvs.height=h;RC.img=null}
+    const c=cvs.getContext("2d");
+    if(!RC.img)RC.img=c.createImageData(w,h);
+    const px=new Uint32Array(RC.img.data.buffer);
+    let i=15;
+    for(let t=0;t<n;t++){
+      const x0=d[i++]*16,y0=d[i++]*16;let o=0;
+      const put=v=>{px[(y0+(o>>4))*w+x0+(o&15)]=v;o++};
+      while(o<256){
+        if(i>=d.length)throw new Error("the picture was cut short");
+        const k=d[i++];
+        if(k<128){for(let j=0;j<=k&&o<256;j++)put(pal[d[i++]])}
+        else{const v=pal[d[i++]];for(let j=0;j<k-126&&o<256;j++)put(v)}
+      }
+    }
+    if(n)c.putImageData(RC.img,0,0);
+    RC.have=frame; RC.frames++; RC.bytes+=d.length;
+    const s=(performance.now()-RC.t0)/1000;
+    if(s>=2){RC.rate=(RC.frames/s).toFixed(1)+" updates/s, "+size(Math.round(RC.bytes/s))+"/s";RC.frames=RC.bytes=0;RC.t0=performance.now()}
+    rcSay("In control"+(RC.rate?" ("+RC.rate+")":"")+(document.activeElement===cvs?"":": click the picture to type"));
+  }catch(e){RC.have=0;wait=500;rcSay("Picture: "+e.message)}
+  RC.busy=false;
+  if(more)wait=0; else if(document.hidden||$("pV").classList.contains("hide"))wait=2000;
+  if(RC.id)RC.timer=setTimeout(rcFrame,wait);
+}
+function rcSend(ev){
+  if(!RC.id)return;
+  const last=RC.q[RC.q.length-1];
+  if(ev[0]==="m"&&last&&last[0]==="m"&&last.split(",")[2]===ev.split(",")[2])RC.q[RC.q.length-1]=ev;   // (only the latest of a run of moves)
+  else RC.q.push(ev);
+  rcFlush();
+}
+async function rcFlush(){
+  if(RC.sending)return; RC.sending=true;
+  while(RC.q.length&&RC.id){
+    let s="";
+    while(RC.q.length&&s.length+RC.q[0].length<500)s+=(s?".":"")+RC.q.shift();
+    try{
+      const r=await ask("/api/remote/input?id="+RC.id+"&e="+encodeURIComponent(s),{method:"POST"});
+      if(r.status===410){RC.sending=false;rcEnd("Remote control ended.");return}
+    }catch(e){rcSay("Keys not sent: "+e.message);RC.q=[];break}
+  }
+  RC.sending=false;
+}
+function rcRelease(){if(!RC.id)return;if(RC.held.size||RC.btn)rcSend("r");RC.held.clear();RC.btn=0}
+// Where on the board's picture the mouse is. The picture may not fill the
+// element: in full screen the browser letterboxes it (object-fit: contain),
+// so the bars are taken off; so is the element's border.
+function rcPos(e){
+  const r=cvs.getBoundingClientRect(),bw=cvs.clientWidth,bh=cvs.clientHeight;
+  const sc=Math.min(bw/cvs.width,bh/cvs.height),pw=cvs.width*sc,ph=cvs.height*sc;
+  const x0=r.left+cvs.clientLeft+(bw-pw)/2,y0=r.top+cvs.clientTop+(bh-ph)/2;
+  return [Math.max(0,Math.min(cvs.width-1,Math.floor((e.clientX-x0)/sc))),Math.max(0,Math.min(cvs.height-1,Math.floor((e.clientY-y0)/sc)))]}
+const BIT=[1,4,2,8,16];   // the browser's left, middle, right, back, forward
+cvs.addEventListener("keydown",e=>{if(!RC.id)return;
+  if((e.ctrlKey||e.metaKey)&&!e.altKey&&e.code==="KeyV"){            // paste: the browser pastes into a hidden box, read below
+    const t=$("rpin");t.value="";t.focus();setTimeout(()=>{if(document.activeElement===t){const v=t.value;t.value="";cvs.focus();rcSmartPaste(v)}},300);return}
+  e.preventDefault();const u=HID[e.code];if(u===undefined)return;
+  if((e.ctrlKey||e.metaKey)&&!e.altKey&&(e.code==="KeyC"||e.code==="KeyX")&&!e.repeat)setTimeout(()=>rcCopy(true),400);   // the board copies; then it's brought here
+  if(RC.held.has(u)){if(e.repeat&&(u<0xe0||u>0xe7))rcSend("u"+u.toString(16)+".d"+u.toString(16));return}   // a held key repeats (the browser's own repeat; the board doesn't repeat these)
+  RC.held.add(u);rcSend("d"+u.toString(16))});
+cvs.addEventListener("keyup",e=>{if(!RC.id)return;e.preventDefault();const u=HID[e.code];if(u===undefined||!RC.held.has(u))return;RC.held.delete(u);rcSend("u"+u.toString(16))});
+cvs.addEventListener("blur",rcRelease);
+cvs.addEventListener("mousedown",e=>{if(!RC.id)return;e.preventDefault();cvs.focus();RC.btn|=BIT[e.button]||0;const[x,y]=rcPos(e);rcSend("m"+x+","+y+","+RC.btn)});
+addEventListener("mouseup",e=>{if(!RC.id||!RC.btn)return;RC.btn&=~(BIT[e.button]||0);const[x,y]=rcPos(e);rcSend("m"+x+","+y+","+RC.btn);if(e.target===cvs)e.preventDefault()});
+cvs.addEventListener("mousemove",e=>{if(!RC.id)return;const[x,y]=rcPos(e);rcSend("m"+x+","+y+","+RC.btn)});
+cvs.addEventListener("wheel",e=>{if(!RC.id)return;e.preventDefault();const[x,y]=rcPos(e);rcSend("w"+x+","+y+","+(e.deltaY<0?1:-1))},{passive:false});
+cvs.addEventListener("contextmenu",e=>{if(RC.id)e.preventDefault()});
+cvs.addEventListener("auxclick",e=>{if(RC.id)e.preventDefault()});
+document.querySelectorAll("#rkeys button[data-k]").forEach(b=>b.onclick=()=>{
+  const k=b.dataset.k.split(",");k.forEach(u=>rcSend("d"+u));k.slice().reverse().forEach(u=>rcSend("u"+u));cvs.focus()});
+// Pasting: the text made plain ASCII (the board's fonts), then sent in pieces
+function rcAscii(t){
+  const M={"\u2018":"'","\u2019":"'","\u201a":"'","\u2032":"'","\u201c":'"',"\u201d":'"',"\u201e":'"',"\u2033":'"',
+    "\u2010":"-","\u2011":"-","\u2012":"-","\u2013":"-","\u2212":"-","\u2014":"--","\u2015":"--","\u2026":"...",
+    "\u2022":"*","\u00b7":".","\u00d7":"x","\u00f7":"/","\u00a0":" ","\u2002":" ","\u2003":" ","\u2009":" ","\u202f":" ",
+    "\u200b":"","\u200c":"","\u200d":"","\ufeff":"","\ufe0f":"","\u00b0":" deg","\u00b1":"+/-","\u00a9":"(c)","\u00ae":"(R)",
+    "\u2122":"(TM)","\u00bd":"1/2","\u00bc":"1/4","\u00be":"3/4","\u2190":"<-","\u2192":"->","\u2194":"<->","\u21d2":"=>",
+    "\u2264":"<=","\u2265":">=","\u2260":"!=","\u2248":"~","\u20ac":"EUR","\u00a3":"GBP","\u00df":"ss","\u00e6":"ae","\u00c6":"AE",
+    "\u00f8":"o","\u00d8":"O","\u2502":"|","\u2500":"-"};
+  t=t.replace(/\r\n?/g,"\n").normalize("NFKD").replace(/[\u0300-\u036f]/g,"");
+  let o="";for(const ch of t){const c=ch.codePointAt(0);
+    if(ch==="\n"||ch==="\t"||(c>=32&&c<127))o+=ch;else if(M[ch]!==undefined)o+=M[ch];else if(c>=0x1f000||(c>=0x2600&&c<0x27c0))o+="";else o+="?"}
+  return o}
+async function rcPaste(text){
+  if(!RC.id)return; text=rcAscii(text||"");
+  if(!text){rcNote("Nothing to paste (the clipboard has no text)");return}
+  if(text.length>16384){rcNote("Too much to paste: "+size(text.length)+" (at most 16 KB)");return}
+  await rcFlush();                                        // (keys typed before it go first)
+  const parts=[];let cur="";
+  for(const ch of text){const e=encodeURIComponent(ch);if(cur.length+e.length>600){parts.push(cur);cur=""}cur+=e}
+  parts.push(cur);
+  try{
+    for(let i=0;i<parts.length;i++){
+      if(!RC.id)return;
+      const r=await ask("/api/remote/paste?id="+RC.id+(i===0?"&s=1":"")+(i===parts.length-1?"&e=1":"")+"&t="+parts[i],{method:"POST"});
+      if(r.status===410){rcEnd("Remote control ended.");return}
+      if(!r.ok)throw new Error(await r.text());
+      if(parts.length>4)rcNote("Pasting... "+Math.round(100*(i+1)/parts.length)+"%");
+    }
+    rcNote("Pasted "+text.length+" character"+(text.length===1?"":"s"));
+  }catch(e){rcNote("Paste didn't go: "+e.message)}
+  cvs.focus()}
+// Ctrl+V on the picture: this computer's clipboard if it has new text; if it
+// has none, or the same text it last sent, the board's own Ctrl+V (so text
+// copied on the board, in Notepad say, pastes as it would there)
+function rcLastSent(v){try{if(v===undefined)return localStorage.getItem("rcLastPaste")||"";localStorage.setItem("rcLastPaste",v)}catch(e){}return ""}
+function rcBoardPaste(){["e0","19"].forEach(u=>rcSend("d"+u));["19","e0"].forEach(u=>rcSend("u"+u));rcNote("Pasted the board's own clipboard")}
+function rcSmartPaste(v){
+  if(!RC.id)return;
+  if(!v||v===rcLastSent()){rcBoardPaste();return}
+  rcLastSent(v);rcPaste(v)}
+$("rpin").addEventListener("paste",e=>{e.preventDefault();e.stopPropagation();const v=e.clipboardData.getData("text");$("rpin").value="";cvs.focus();rcSmartPaste(v)});
+document.addEventListener("paste",e=>{if(!RC.id||e.target!==cvs)return;e.preventDefault();rcPaste(e.clipboardData.getData("text"))});
+// Copying: shredx's clipboard to this computer's (X-Clip: its version, so
+// Ctrl+C on the picture brings it only when the board copied something new)
+async function rcClipGet(){
+  const r=await ask("/api/remote/clip?id="+RC.id);
+  if(r.status===410){rcEnd("Remote control ended.");return null}
+  if(!r.ok)throw new Error(await r.text());
+  return {v:r.headers.get("X-Clip"),cut:r.headers.get("X-Cut")==="1",t:await r.text()}}
+async function rcCopy(auto){
+  if(!RC.id)return;
+  try{
+    const c=await rcClipGet(); if(!c)return;
+    if(auto&&c.v===RC.clip)return; RC.clip=c.v;
+    if(!c.t){if(!auto)rcNote("Nothing to copy: the board's clipboard is empty (copy something on the shredx desktop first)");return}
+    if(!navigator.clipboard||!navigator.clipboard.writeText)throw new Error("this browser can't write the clipboard");
+    const t=c.t.replace(/\n/g,navigator.platform.startsWith("Win")?"\r\n":"\n");
+    await navigator.clipboard.writeText(t); rcLastSent(t);
+    rcNote("Copied "+c.t.length+" character"+(c.t.length===1?"":"s")+" from the board"+(c.cut?" (the first 16 KB)":""));
+  }catch(e){rcNote("Copy: "+String(e.message).replace(/\.+$/,"")+(e.name==="NotAllowedError"?" (the browser's site settings: Clipboard, Allow)":""))}
+  if(!auto)cvs.focus()}
+$("rcopy").onclick=()=>rcCopy(false);
+$("rpaste").onclick=async()=>{
+  let t;
+  try{if(!navigator.clipboard||!navigator.clipboard.readText)throw new Error("this browser can't read the clipboard from a button");t=await navigator.clipboard.readText()}
+  catch(e){rcNote("Paste button: "+String(e.message).replace(/\.+$/,"")+(e.name==="NotAllowedError"?" (the browser's site settings: Clipboard, Allow)":"")+". Or click the picture and press Ctrl+V.");cvs.focus();return}
+  rcLastSent(t);rcPaste(t)};
+$("rtake").onclick=()=>rcOpen(false); $("rgo").onclick=rcLetGo;
+$("rfull").onclick=async()=>{try{await cvs.requestFullscreen();if(navigator.keyboard&&navigator.keyboard.lock)await navigator.keyboard.lock()}catch(e){}cvs.focus()};
+document.addEventListener("fullscreenchange",()=>{if(!document.fullscreenElement&&navigator.keyboard&&navigator.keyboard.unlock)navigator.keyboard.unlock()});
+document.addEventListener("visibilitychange",()=>{if(document.hidden)rcRelease()});
+
+// ---- Console tab: a small terminal (the escape codes shred OS uses) ----
+const T={cols:80,rows:30,grid:[],cx:0,cy:0,fg:-1,bg:-1,bold:false,inv:false,vis:true,save:[0,0],alt:null,dirty:new Set(),sb:[]};
+const C16=["#0c0c0c","#c50f1f","#13a10e","#c19c00","#0037da","#881798","#3a96dd","#cccccc","#767676","#e74856","#16c60c","#f9f1a5","#3b78ff","#b4009e","#61d6d6","#f2f2f2"];
+function c256(n){if(n<16)return C16[n];if(n>=232){const v=8+(n-232)*10;return "rgb("+v+","+v+","+v+")"}n-=16;const q=[0,95,135,175,215,255];return "rgb("+q[Math.floor(n/36)]+","+q[Math.floor(n/6)%6]+","+q[n%6]+")"}
+function blank(){return {c:" ",f:-1,b:-1,o:false,i:false}}
+function tReset(){T.grid=[];for(let r=0;r<T.rows;r++){T.grid.push(Array.from({length:T.cols},blank));T.dirty.add(r)}T.cx=T.cy=0}
+function tLine(r){T.grid[r]=Array.from({length:T.cols},blank);T.dirty.add(r)}
+function tScroll(){const gone=T.grid.shift();if(!T.alt)T.sb.push(rowHtml(gone,-1));T.grid.push(Array.from({length:T.cols},blank));for(let r=0;r<T.rows;r++)T.dirty.add(r)}
+function tPut(ch){if(T.cx>=T.cols){T.cx=0;tLF()}const fg=T.fg,bg=T.bg;T.grid[T.cy][T.cx]={c:ch,f:fg,b:bg,o:T.bold,i:T.inv};T.dirty.add(T.cy);T.cx++}
+function tLF(){if(++T.cy>=T.rows){T.cy=T.rows-1;tScroll()}}
+function clamp(v,a,b){return v<a?a:v>b?b:v}
+function tErase(r,a,b){for(let c=a;c<=b;c++)T.grid[r][c]=blank();T.dirty.add(r)}
+function sgr(p){if(!p.length)p=[0];for(let i=0;i<p.length;i++){const v=p[i];
+  if(v===0){T.fg=T.bg=-1;T.bold=T.inv=false}else if(v===1)T.bold=true;else if(v===22)T.bold=false;else if(v===7)T.inv=true;else if(v===27)T.inv=false;
+  else if(v>=30&&v<=37)T.fg=v-30;else if(v>=90&&v<=97)T.fg=v-82;else if(v===39)T.fg=-1;else if(v>=40&&v<=47)T.bg=v-40;else if(v>=100&&v<=107)T.bg=v-92;else if(v===49)T.bg=-1;
+  else if((v===38||v===48)&&p[i+1]===5&&i+2<p.length){const c=c256(p[i+2]);if(v===38)T.fg=c;else T.bg=c;i+=2}
+  else if((v===38||v===48)&&p[i+1]===2&&i+4<p.length){const c="rgb("+p[i+2]+","+p[i+3]+","+p[i+4]+")";if(v===38)T.fg=c;else T.bg=c;i+=4}}}
+function csi(f,p,priv){const p0=p[0]||0,p1=p[1]||0,cc=Math.min(T.cx,T.cols-1);
+  if(priv){for(const v of p){const on=f==="h";if(v===25)T.vis=on;else if(v===1049){if(on&&!T.alt){T.alt={g:T.grid,cx:T.cx,cy:T.cy};tReset()}else if(!on&&T.alt){T.grid=T.alt.g;T.cx=T.alt.cx;T.cy=T.alt.cy;T.alt=null;for(let r=0;r<T.rows;r++)T.dirty.add(r)}}}return}
+  switch(f){case"m":sgr(p);break;
+    case"K":if(p0===0)tErase(T.cy,cc,T.cols-1);else if(p0===1)tErase(T.cy,0,cc);else tErase(T.cy,0,T.cols-1);break;
+    case"J":if(p0>=2){for(let r=0;r<T.rows;r++)tLine(r)}else if(p0===0){tErase(T.cy,cc,T.cols-1);for(let r=T.cy+1;r<T.rows;r++)tLine(r)}else{for(let r=0;r<T.cy;r++)tLine(r);tErase(T.cy,0,cc)}break;
+    case"H":case"f":T.cy=clamp((p0||1)-1,0,T.rows-1);T.cx=clamp((p1||1)-1,0,T.cols-1);break;
+    case"A":T.cy=clamp(T.cy-(p0||1),0,T.rows-1);break;case"B":T.cy=clamp(T.cy+(p0||1),0,T.rows-1);break;
+    case"C":T.cx=clamp(cc+(p0||1),0,T.cols-1);break;case"D":T.cx=clamp(cc-(p0||1),0,T.cols-1);break;
+    case"G":T.cx=clamp((p0||1)-1,0,T.cols-1);break;case"d":T.cy=clamp((p0||1)-1,0,T.rows-1);break;
+    case"n":if(p0===6)keys("\x1b["+(T.cy+1)+";"+(Math.min(T.cx,T.cols-1)+1)+"R");break}}
+let es=0,ep=[],epriv=false;
+function feed(s){for(const ch of s){
+  if(es===1){if(ch==="["){es=2;ep=[];epriv=false}else{if(ch==="7")T.save=[T.cx,T.cy];else if(ch==="8"){T.cx=T.save[0];T.cy=T.save[1]}else if(ch==="c")tReset();es=0}continue}
+  if(es===2){if(ch>="0"&&ch<="9"){if(!ep.length)ep.push(0);ep[ep.length-1]=ep[ep.length-1]*10+(+ch)}else if(ch===";"){if(!ep.length)ep.push(0);ep.push(0)}
+    else if(ch==="?"||ch===">"||ch==="=")epriv=true;else{const k=ch.charCodeAt(0);if(k>=0x40&&k<=0x7e)csi(ch,ep,epriv);es=0}continue}
+  switch(ch){case"\x1b":es=1;break;case"\r":T.cx=0;break;case"\n":tLF();break;case"\b":if(T.cx>0)T.cx=T.cx>=T.cols?T.cols-1:T.cx-1;break;
+    case"\t":T.cx=clamp((T.cx+8)&~7,0,T.cols-1);break;case"\x07":break;default:if(ch>=" ")tPut(ch)}}}
+const hx=s=>s.replace(/[&<>]/g,c=>c==="&"?"&amp;":c==="<"?"&lt;":"&gt;");
+function col(v,dflt){return v===-1?dflt:typeof v==="number"?C16[v]:v}
+function rowHtml(row,curCol){let h="",run="",key=null;
+  const flush=()=>{if(run){h+=key===""?hx(run):"<span style=\""+key+"\">"+hx(run)+"</span>";run=""}};
+  for(let c=0;c<row.length;c++){const x=row[c];let f=x.f,b=x.b;if(x.o&&typeof f==="number"&&f>=0&&f<8)f+=8;
+    let fg=col(f,"#c8c8c8"),bg=col(b,"");if(x.i){const t=fg;fg=bg||"#0c0c0c";bg=t}
+    const k=(fg!=="#c8c8c8"?"color:"+fg+";":"")+(bg?"background:"+bg+";":"")+(x.o?"font-weight:bold;":"");
+    if(c===curCol){flush();h+="<span class=\"cur\""+(k?" style=\""+k+"\"":"")+">"+hx(x.c)+"</span>";key=null;continue}
+    if(k!==key){flush();key=k}run+=x.c}
+  flush();return h}
+const term=$("term");let rowsEl=[],sbEl=null,lastCur=-1;
+function tBuild(){term.textContent="";sbEl=document.createElement("div");sbEl.style.height="auto";term.append(sbEl);rowsEl=[];
+  for(let r=0;r<T.rows;r++){const d=document.createElement("div");term.append(d);rowsEl.push(d);T.dirty.add(r)}}
+function draw(){const atEnd=term.scrollHeight-term.scrollTop-term.clientHeight<30;
+  if(T.sb.length){for(const h of T.sb){const d=document.createElement("div");d.innerHTML=h;sbEl.append(d)}T.sb=[];
+    while(sbEl.childElementCount>1000)sbEl.firstChild.remove()}
+  if(lastCur>=0)T.dirty.add(lastCur);if(T.vis)T.dirty.add(T.cy);
+  for(const r of T.dirty)rowsEl[r].innerHTML=rowHtml(T.grid[r],T.vis&&r===T.cy?Math.min(T.cx,T.cols-1):-1)||"&nbsp;";
+  T.dirty.clear();lastCur=T.vis?T.cy:-1;if(atEnd)term.scrollTop=term.scrollHeight}
+// The session
+const CS={id:null,seq:0,timer:0,busy:false,q:"",sending:false,last:0};
+const dec=new TextDecoder("utf-8");
+function cinfo(t){$("cinfo").textContent=t}
+function cbtn(open){$("cclose").classList.toggle("hide",!open);$("copen").classList.toggle("hide",open);if(open)$("ctake").classList.add("hide")}
+async function copen(take){
+  cbtn(false);cinfo("Connecting...");
+  try{const r=await ask("/api/console/open"+(take?"?take=1":""),{method:"POST"});const t=await r.text();
+    if(r.status===409){cinfo("The console is "+t+".");$("ctake").classList.remove("hide");return}
+    if(!r.ok)throw new Error(t);
+    const j=JSON.parse(t);CS.id=j.id;CS.seq=j.seq;cbtn(true);cinfo("Connected");term.focus();cread()}
+  catch(e){cinfo("Not connected: "+e.message)}}
+async function cread(){
+  clearTimeout(CS.timer);if(!CS.id||CS.busy)return;CS.busy=true;let got=0;
+  try{const r=await ask("/api/console/read?id="+CS.id+"&since="+CS.seq);
+    if(r.status===410){cend("The session ended.");CS.busy=false;return}
+    if(!r.ok)throw new Error(await r.text());
+    const b=new Uint8Array(await r.arrayBuffer());got=b.length;CS.seq=+r.headers.get("X-Seq");
+    if(r.headers.get("X-Lost"))feed("\r\n\x1b[33m[some output was missed]\x1b[0m\r\n");
+    if(got){feed(dec.decode(b,{stream:true}));draw();CS.last=Date.now()}
+    cinfo("Connected")}
+  catch(e){cinfo("Connection trouble: "+e.message)}
+  CS.busy=false;if(CS.id)CS.timer=setTimeout(cread,got||Date.now()-CS.last<2000?40:300)}
+function cend(msg){CS.id=null;clearTimeout(CS.timer);cbtn(false);cinfo(msg)}
+function keys(s){if(!CS.id)return;CS.q+=s;CS.last=Date.now();ksend()}
+async function ksend(){
+  if(CS.sending||!CS.q||!CS.id)return;CS.sending=true;
+  try{while(CS.q&&CS.id){let n=Math.min(CS.q.length,48);const part=CS.q.slice(0,n);
+      const r=await ask("/api/console/keys?id="+CS.id+"&k="+enc(part),{method:"POST"});
+      if(r.status===410){cend("The session ended.");break}
+      if(!r.ok)throw new Error(await r.text());
+      const took=parseInt(await r.text())||0;CS.q=CS.q.slice(took);if(took<n)await new Promise(k=>setTimeout(k,100))}}
+  catch(e){cinfo("Keys not sent: "+e.message)}
+  CS.sending=false;clearTimeout(CS.timer);CS.timer=setTimeout(cread,15)}
+const KEYS={Enter:"\r",Backspace:"\x7f",Tab:"\t",Escape:"\x1b",ArrowUp:"\x1b[A",ArrowDown:"\x1b[B",ArrowRight:"\x1b[C",ArrowLeft:"\x1b[D",
+  Home:"\x1b[H",End:"\x1b[F",Insert:"\x1b[2~",Delete:"\x1b[3~",PageUp:"\x1b[5~",PageDown:"\x1b[6~",F1:"\x1bOP",F2:"\x1bOQ",F3:"\x1bOR",F4:"\x1bOS"};
+term.addEventListener("keydown",e=>{
+  if(!CS.id)return;let s=null;
+  if(e.key==="Tab"&&e.shiftKey)s="\x1b[Z";
+  else if(e.ctrlKey&&(e.key==="ArrowLeft"||e.key==="ArrowRight"))s=e.key==="ArrowLeft"?"\x1b[1;5D":"\x1b[1;5C";
+  else if(e.ctrlKey&&!e.altKey&&e.key.length===1){const k=e.key.toLowerCase();
+    if(k==="c"&&String(getSelection()))return;            // copy the selection
+    if(k==="v")return;                                    // paste: the paste event below
+    const code=k.charCodeAt(0);if(code>=97&&code<=122)s=String.fromCharCode(code-96);else if(k==="["||k==="3")s="\x1b";else if(k===" "||k==="2")s="\x00"}
+  else if(KEYS[e.key])s=KEYS[e.key];
+  else if(e.key.length===1&&!e.ctrlKey&&!e.metaKey)s=e.key;
+  if(s!==null&&s!=="\x00"){e.preventDefault();keys(s)}});
+term.addEventListener("paste",e=>{e.preventDefault();if(CS.id)keys((e.clipboardData.getData("text")||"").replace(/\r?\n/g,"\r"))});
+$("copen").onclick=()=>copen(false);$("ctake").onclick=()=>copen(true);
+$("cclose").onclick=async()=>{const id=CS.id;cend("Disconnected");if(id)try{await ask("/api/console/close?id="+id,{method:"POST"})}catch(e){}};
+addEventListener("pagehide",()=>{if(CS.id)fetch("/api/console/close?id="+CS.id,{method:"POST",headers:{"X-Shred":"1"},keepalive:true})});
+addEventListener("pagehide",()=>{if(RC.id)fetch("/api/remote/close?id="+RC.id,{method:"POST",headers:{"X-Shred":"1"},keepalive:true})});
+tReset();tBuild();draw();
+
+// ---- Firmware ----
+const FW_PATH="/FIRMWARE/UPDATE.UF2";
+function wsay(t,cls){$("wmsg").textContent=t;$("wmsg").className=cls||""}
+let fw=null;
+async function fwStatus(){
+  try{const r=await ask("/api/firmware/status");if(!r.ok)throw new Error(await r.text());fw=await r.json()}
+  catch(e){wsay("Firmware status: "+e.message,"bad");return null}
+  $("wver").textContent="shred OS "+fw.running.replace(/ built .*/,""); $("wstate").textContent=fw.running.replace(/^\S+ /,"")+" \u00b7 "+fw.state;
+  $("wrb").textContent=fw.rollback?fw.rollback.replace(/ built .*/,""):"none yet"; $("wback").disabled=!fw.rollback;
+  $("wbl").textContent=fw.bootloader;
+  const l=fw.loaded; $("winst").classList.toggle("hide",!l); $("wcan").classList.toggle("hide",!l);
+  $("winst").disabled=!fw.canInstall;
+  $("winfo").textContent=l?("Checked: shred OS "+l.label+", "+size(l.size)+"."+(l.bootloader&&!l.bootloaderSame?" Its bootloader is different from the one installed: an update leaves the installed one as it is.":"")+
+    (fw.canInstall?"":" It can't be installed yet: "+fw.why+".")):(fw.oldDoomSaves?"Doom's old saved games are still in flash, where the rollback copy goes: run 'doom export' on the board's console first.":"");
+  return fw;
+}
+function httpsOnly(){if(location.protocol==="https:")return true;wsay("Installing and rolling back work only over HTTPS: open https://"+location.host+"/ instead.","bad");return false}
+$("wcheck").onclick=async()=>{
+  const f=$("wfile").files[0]; if(!f){wsay("Pick the .uf2 file first.","bad");return}
+  if(!/\.uf2$/i.test(f.name)){wsay("That isn't a .uf2 file.","bad");return}
+  try{
+    await ask("/api/mkdir?path="+enc("/FIRMWARE"),{method:"POST"}).catch(()=>{});
+    wsay("Uploading "+f.name+" ("+size(f.size)+")...");
+    let r=await ask("/api/put?path="+enc(FW_PATH),{method:"POST",body:f,headers:{"Content-Type":"application/octet-stream"}});
+    if(!r.ok)throw new Error(await r.text());
+    wsay("Checking it...");
+    r=await ask("/api/firmware/check?path="+enc(FW_PATH),{method:"POST"});
+    if(!r.ok)throw new Error(await r.text());
+    await fwStatus();
+    wsay(fw.canInstall?"It checks out: press Install to put it in.":"It checks out, but it can't be installed yet.",fw.canInstall?"ok":"bad");
+  }catch(e){wsay("Not usable: "+e.message,"bad");fwStatus()}};
+$("wcan").onclick=async()=>{await ask("/api/firmware/cancel",{method:"POST"}).catch(()=>{});wsay("");fwStatus()};
+async function fwRestart(what,url){
+  if(!httpsOnly())return;
+  try{const r=await ask(url,{method:"POST"});if(!r.ok)throw new Error(await r.text())}catch(e){wsay(what+": "+e.message,"bad");return}
+  // The board counts down 10 s first, then restarts: it's back once it answers
+  // with its time since start lower than before (a new start)
+  const wait="the board restarts, and "+what.toLowerCase()+" takes up to a minute (the LED blinks quickly). Don't switch it off.";
+  let lastUp=0,gone=false; const t0=Date.now();
+  for(;;){
+    let s=null;
+    try{const r=await fetch("/api/firmware/status",{cache:"no-store"});if(r.ok)s=await r.json()}catch(e){}
+    if(s){
+      if(s.up<lastUp||(gone&&!s.restartIn)){fw=null;await fwStatus();
+        wsay("It's back: shred OS "+fw.running.replace(/ built .*/,"")+" ("+fw.state+")."+(fw.trial?" It checks in after it has run for half a minute.":""),"ok");return}
+      lastUp=s.up;
+      if(s.restartIn)wsay("Restarting in "+s.restartIn+" second"+(s.restartIn==1?"":"s")+": then "+wait);
+      else if(!gone){wsay("The restart was cancelled at the board: nothing was changed.","bad");fwStatus();return}
+    }else{gone=true;wsay("Restarting: "+wait+" Waiting for it to come back...")}
+    if(Date.now()-t0>180000){wsay("The board hasn't come back after three minutes: look at its screen or console.","bad");return}
+    await new Promise(k=>setTimeout(k,s&&s.restartIn?1000:3000));
+  }
+}
+$("winst").onclick=()=>{if(!fw||!fw.loaded)return;
+  if(confirm("Install shred OS "+fw.loaded.label+"?\n\nThe board restarts now, and is back in about a minute. Anything unsaved on it is lost.\nIf the new version doesn't start properly, the one running now comes back by itself."))
+    fwRestart("Installing","/api/firmware/install")};
+$("wback").onclick=()=>{if(!fw||!fw.rollback)return;
+  if(confirm("Put back shred OS "+fw.rollback+"?\n\nThe board restarts now."))fwRestart("Rolling back","/api/firmware/rollback")};
+
+function tab(n){["pS","pF","pV","pC","pW"].forEach((p,i)=>$(p).classList.toggle("hide",i!==n));["tS","tF","tV","tC","tW"].forEach((b,i)=>$(b).classList.toggle("on",i===n));
+  clearTimeout(shotTimer); if(n===1)list(cwd); if(n===2)shot(); if(n===3){if(!CS.id&&$("ctake").classList.contains("hide"))copen(false);term.focus()} if(n===4){wsay("");fwStatus()}}
+$("tS").onclick=()=>tab(0); $("tF").onclick=()=>tab(1); $("tV").onclick=()=>tab(2); $("tC").onclick=()=>tab(3); $("tW").onclick=()=>tab(4);
+poll(); setInterval(poll,EVERY);
+</script></body></html>

@@ -1,0 +1,8 @@
+/* the bootloader's bytes (bootloader_image.S) at 0x10000000 */
+SECTIONS
+{
+    .shred_bootloader : {
+        KEEP(*(.shred_bootloader))
+    } > BOOTLOADER
+}
+ASSERT(__flash_binary_start == 0x10010000, "shred OS must start at 0x10010000, after its bootloader (flashmap.h)")

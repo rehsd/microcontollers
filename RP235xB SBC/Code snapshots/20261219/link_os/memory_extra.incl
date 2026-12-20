@@ -1,0 +1,7 @@
+/* shred OS's image also carries its bootloader (bootloader/boot.c), at the
+   very start of flash: one .uf2/.elf installs both, and picotool and VS Code
+   treat it as an ordinary program that starts at 0x10000000 */
+MEMORY
+{
+    BOOTLOADER(rx) : ORIGIN = 0x10000000, LENGTH = 64K
+}
